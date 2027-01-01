@@ -6,7 +6,7 @@ import { buildAllFiles, FILE_NAMES } from './build.js';
 import { validateOrganization, validateEnrollmentUrl } from './validation.js';
 import { SKIP_SETUP_PANES, SKIP_SETUP_KEYS } from './skipsetup.js';
 import { RESTRICTIONS, RESTRICTION_IDS } from './restrictions.js';
-import { validateTunnelUrl, enrollmentUrlFromTunnel } from './nanomdm.js';
+import { validateTunnelUrl, enrollmentUrlFromTunnel, NO_PUSH_TOPIC_NOTE } from './nanomdm.js';
 
 const STORAGE_KEY = 'familios.settings.v1';
 const DEFAULT_ORG_NAME = "Andrew's iPhone";
@@ -413,8 +413,13 @@ function remoteServerText(info) {
   else parts.push('NanoMDM is not installed on the Mac yet. Set it up on the Mac first.');
   if (info.tunnelUrl) parts.push(`The enrollment address is ${info.enrollmentUrl}.`);
   else parts.push('No tunnel address is saved on the Mac yet. Save it on the Mac first.');
-  if (info.topic) parts.push('The Mac has the Apple push certificate.');
-  else parts.push('The Mac does not have the Apple push certificate yet.');
+  if (info.topic && info.topicLocal) {
+    parts.push('The Mac has no Apple push certificate. It uses a local placeholder push topic. Instant push is off.');
+  } else if (info.topic) {
+    parts.push('The Mac has the Apple push certificate.');
+  } else {
+    parts.push('The Mac does not have the Apple push certificate yet.');
+  }
   if (info.restrictionsReady) parts.push('A restrictions profile is ready on the Mac. You can install it on your iPhone below.');
   else parts.push('No restrictions profile is ready on the Mac yet. Build it on the Mac first, then install it here.');
   parts.push('The Mac must stay on and online. The managed iPhone only needs internet.');
@@ -446,7 +451,11 @@ function renderNanoMdm() {
   if (info.running) {
     let line = `NanoMDM is running on this Mac. The tunnel must point to ${proxyTarget}.`;
     if (info.tunnelUrl) line += ` The tunnel address is ${info.tunnelUrl}.`;
-    if (info.topic) line += ` The push topic is ${info.topic}.`;
+    if (info.topic && info.topicLocal) {
+      line += ` The push topic is ${info.topic}. It is a local placeholder topic with no Apple push. ${NO_PUSH_TOPIC_NOTE}`;
+    } else if (info.topic) {
+      line += ` The push topic is ${info.topic}.`;
+    }
     nanomdmOverallStatus.textContent = line;
   } else if (info.installed) {
     nanomdmOverallStatus.textContent =
@@ -460,10 +469,17 @@ function renderNanoMdm() {
   if (info.installed) parts.push('The NanoMDM and SCEP programs are installed.');
   if (info.running) parts.push('NanoMDM and the SCEP server are running.');
   else if (info.nanomdmRunning || info.scepRunning) parts.push('Only part of NanoMDM is running. Select Stop NanoMDM, then Start NanoMDM.');
-  if (info.topic) {
+  if (info.topic && info.topicLocal) {
+    parts.push(
+      `NanoMDM has no push certificate yet. The push topic is ${info.topic}. ` +
+      'This is a local placeholder topic with no Apple push. ' + NO_PUSH_TOPIC_NOTE
+    );
+  } else if (info.topic) {
     let push = `NanoMDM has the push certificate. The push topic is ${info.topic}.`;
     if (info.pushNotAfter) push += ` It expires on ${info.pushNotAfter}.`;
     parts.push(push);
+  } else {
+    parts.push('NanoMDM has no push topic yet. Start NanoMDM so it makes a local placeholder topic.');
   }
   nanomdmProgramsStatus.textContent = parts.join(' ');
 
@@ -897,7 +913,7 @@ async function handleBuild() {
     setFieldError(nanomdmTunnelInput, nanomdmTunnelError, '');
     tunnelUrl = tunnelCheck.url;
     if (!nanomdmInfo || !nanomdmInfo.topic) {
-      const message = 'NanoMDM has no push topic yet. Give NanoMDM the Apple push certificate first (Step 3, step 2).';
+      const message = 'NanoMDM has no push topic yet. Start NanoMDM first so it makes a local placeholder topic, or give NanoMDM the Apple push certificate (Step 3, step 2).';
       logTo(buildLog, `ERROR: ${message}`);
       buildError.textContent = message;
       return;
@@ -987,6 +1003,9 @@ async function handleBuild() {
     logTo(buildLog, mode === 'wifi' ? 'Mode: Wi-Fi mode.' : 'Mode: NanoMDM mode.');
     logTo(buildLog, `CloudConfigurationDetails is ready. ConfigurationURL is ${build.cloudConfiguration.ConfigurationURL}.`);
     if (mode === 'nanomdm') {
+      if (nanomdmInfo && nanomdmInfo.topicLocal) {
+        logTo(buildLog, `The push topic is ${nanomdmInfo.topic}. This is a local placeholder topic with no Apple push. ${NO_PUSH_TOPIC_NOTE}`);
+      }
       logTo(buildLog, `The NanoMDM enrollment profile is ready. The tunnel must serve it at ${build.cloudConfiguration.ConfigurationURL} and forward /scep and /mdm to this Mac.`);
       if (published) {
         logTo(buildLog, `The Mac helper has stored the files. Keep NanoMDM started (Step 3, step 1) and keep the tunnel running at ${tunnelUrl}.`);
