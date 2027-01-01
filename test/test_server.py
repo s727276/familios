@@ -269,7 +269,12 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(info["devices"], [])
         self.assertEqual(info["proxyTarget"], "http://127.0.0.1:19100")
         self.assertTrue(info["scepChallenge"])
-        self.assertEqual(info["topic"], "")
+        self.assertRegex(
+            info["topic"],
+            r"^com\.apple\.mgmt\.External\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        )
+        self.assertTrue(info["topicLocal"])
+        self.assertEqual(info["topicLabel"], "local topic with no Apple push")
 
     def test_nanomdm_actions_are_plain_errors_when_not_installed(self):
         status, _, body = self.request("/api/nanomdm/start", {})
