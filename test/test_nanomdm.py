@@ -48,7 +48,7 @@ class FakeProc:
 class FakeNanoMdm:
     """A fake NanoMDM API on 127.0.0.1."""
 
-    def __init__(self, push_error=False):
+    def __init__(self, push_error=False, push_error_no_uuid=False):
         outer = self
         self.requests = []
 
@@ -64,7 +64,10 @@ class FakeNanoMdm:
                 if self.path == "/v1/pushcert":
                     payload = {"topic": TOPIC, "not_after": "2027-12-31T00:00:00Z"}
                 elif self.path.startswith("/v1/enqueue/"):
-                    if outer.push_error:
+                    if outer.push_error_no_uuid:
+                        code = 500
+                        payload = {"error": "push data missing for id"}
+                    elif outer.push_error:
                         code = 500
                         payload = {"status": {self.path.rsplit("/", 1)[-1]: {"push_error": "push data missing for id"}},
                                    "command_uuid": "x", "request_type": "x"}
@@ -83,6 +86,7 @@ class FakeNanoMdm:
                 self.wfile.write(data)
 
         self.push_error = push_error
+        self.push_error_no_uuid = push_error_no_uuid
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
@@ -307,6 +311,81 @@ class PushCertAndCommandTests(unittest.TestCase):
         self.assertIn(b"-----BEGIN CERTIFICATE-----", body)
         self.assertIn(b"PRIVATE KEY-----", body)
 
+    def test_local_placeholder_topic_is_saved_reused_and_replaced_by_a_real_certificate(self):
+        status = self.manager.status()
+        topic = status["topic"]
+        self.assertRegex(
+            topic,
+            r"^com\.apple\.mgmt\.External\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        )
+        self.assertTrue(status["topicLocal"])
+        self.assertEqual(status["topicLabel"], "local topic with no Apple push")
+        self.assertEqual(self.manager.status()["topic"], topic)
+        events = [e["message"] for e in self.manager.state["events"]]
+        self.assertTrue(any("local placeholder push topic" in m for m in events))
+
+        reloaded = nanomdm.NanoMdmManager(os.path.join(self.work.name, "data"))
+        self.assertEqual(reloaded.status()["topic"], topic)
+        self.assertTrue(reloaded.status()["topicLocal"])
+        self.assertEqual(reloaded.status()["topicLabel"], "local topic with no Apple push")
+
+        result = self.manager.upload_push_cert(cert_path=self.cert_path, key_path=self.key_path)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["topic"], TOPIC)
+        self.assertIn("replaced the local placeholder topic", result["message"])
+        status = self.manager.status()
+        self.assertEqual(status["topic"], TOPIC)
+        self.assertFalse(status["topicLocal"])
+        self.assertEqual(status["topicLabel"], "Apple push certificate")
+        again = nanomdm.NanoMdmManager(os.path.join(self.work.name, "data"))
+        self.assertEqual(again.status()["topic"], TOPIC)
+        self.assertFalse(again.status()["topicLocal"])
+
+    def test_commands_without_a_push_certificate_queue_and_wait_for_the_next_check_in(self):
+        self.manager.status()
+        self.assertTrue(self.manager.status()["topicLocal"])
+        fake = FakeNanoMdm(push_error=True)
+        try:
+            self.manager.nanomdm_port = fake.port
+            self.manager.handle_webhook({"topic": "mdm.Authenticate",
+                                         "checkin_event": {"udid": "UDID-1", "ids": {"id": "ENROLL-1"}}})
+            result = self.manager.device_command("ENROLL-1", "ProfileList")
+            self.assertTrue(result["ok"], result)
+            self.assertIn("no Apple push certificate", result["message"])
+            self.assertIn("instant push is off", result["message"])
+            self.assertIn("next check-in", result["message"])
+            self.assertNotIn("could not send the Apple push notification", result["message"])
+            self.assertEqual(len(self.manager.state["pendingCommands"]), 2)  # auto query + ProfileList
+            events = [e["message"] for e in self.manager.state["events"]]
+            self.assertTrue(any("no Apple push: instant push is off" in m for m in events))
+            installed = self.manager.install_restrictions("ENROLL-1", b"<plist/>")
+            self.assertTrue(installed["ok"])
+            self.assertIn("waiting profile at the next check-in", installed["message"])
+        finally:
+            fake.close()
+
+    def test_enqueue_with_a_push_error_and_no_command_uuid_still_queues_without_push(self):
+        self.manager.status()
+        fake = FakeNanoMdm(push_error_no_uuid=True)
+        try:
+            self.manager.nanomdm_port = fake.port
+            self.manager.handle_webhook({"topic": "mdm.Authenticate",
+                                         "checkin_event": {"udid": "UDID-1", "ids": {"id": "ENROLL-1"}}})
+            result = self.manager.device_command("ENROLL-1", "ProfileList")
+            self.assertTrue(result["ok"], result)
+            self.assertIn("next check-in", result["message"])
+            self.assertEqual(len(self.manager.state["pendingCommands"]), 2)
+
+            # With a real certificate the same answer is a plain error.
+            self.manager.state["topic"] = TOPIC
+            self.manager.state["topicLocal"] = False
+            self.manager._save_state_locked()
+            with self.assertRaises(nanomdm.NanoMdmError) as ctx:
+                self.manager.device_command("ENROLL-1", "ProfileList")
+            self.assertIn("refused the command", str(ctx.exception))
+        finally:
+            fake.close()
+
     def test_upload_push_cert_by_text_and_plain_errors(self):
         result = self.manager.upload_push_cert(cert_text=self.cert_pem, key_text=self.key_pem)
         self.assertTrue(result["ok"], result)
@@ -385,6 +464,10 @@ class PushCertAndCommandTests(unittest.TestCase):
         self.assertIn("not in the list", str(ctx.exception))
 
     def test_enqueue_with_push_error_is_still_queued_with_a_plain_warning(self):
+        self.manager.state["topic"] = TOPIC
+        self.manager.state["topicLocal"] = False
+        self.manager.state["topicLabel"] = "Apple push certificate"
+        self.manager._save_state_locked()
         fake = FakeNanoMdm(push_error=True)
         try:
             self.manager.nanomdm_port = fake.port
