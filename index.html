@@ -32,7 +32,7 @@
 
     <h3 id="remote-enroll-heading">How the iPhone enrolls</h3>
     <ol class="steps" aria-labelledby="remote-enroll-heading">
-      <li>On the Mac, open FamiliOS at <code>http://localhost:8787</code>. In NanoMDM mode, do steps 1 to 3: run NanoMDM, give NanoMDM the Apple push certificate, and save the https tunnel address that points to port 19100.</li>
+      <li>On the Mac, open FamiliOS at <code>http://localhost:8787</code>. In NanoMDM mode, do steps 1 to 3: run NanoMDM, give NanoMDM the Apple push certificate (or skip it: NanoMDM then makes a local placeholder push topic and instant push is off), and save the https tunnel address that points to port 19100.</li>
       <li>On the Mac, select Build files in Step 6. This builds CloudConfigurationDetails and the enrollment profile. If you want restrictions, check them in Step 5 first, then select Build files again.</li>
       <li>On the Mac, in Settings on the Mac, set a PIN for this remote dashboard. Start a second free tunnel to port 8787 and open its https address on this phone.</li>
       <li>Connect the managed iPhone to the Mac by USB once and unlock it. Run your supervisor tool's partial backup restore with CloudConfigurationDetails.plist, then select Supervise iPhone by USB on the Mac.</li>
@@ -53,7 +53,7 @@
       <div class="choice">
         <input type="radio" id="mode-nanomdm" name="mode" value="nanomdm" aria-describedby="mode-nanomdm-hint">
         <label for="mode-nanomdm">NanoMDM mode</label>
-        <p class="hint" id="mode-nanomdm-hint">Your own NanoMDM server runs on this Mac through the helper. The iPhone enrolls once with an https tunnel address, then shows up in the phone list on this page. No third-party MDM service. You need a free Apple push certificate and a free https tunnel.</p>
+        <p class="hint" id="mode-nanomdm-hint">Your own NanoMDM server runs on this Mac through the helper. The iPhone enrolls once with an https tunnel address, then shows up in the phone list on this page. No third-party MDM service. You need a free https tunnel. An Apple push certificate is optional: without it, the phone still enrolls and checks in with NanoMDM by itself every few hours, and instant push is off.</p>
       </div>
     </fieldset>
   </section>
@@ -144,8 +144,9 @@
         </li>
 
         <li>
-          <h4>Step 2. Make the Apple push certificate</h4>
-          <p class="hint">NanoMDM needs an Apple push certificate. No paid Apple Developer account is needed: a free Apple ID works. The helper does not create any account and stores no Apple ID or password.</p>
+          <h4>Step 2. Make the Apple push certificate (optional)</h4>
+          <p class="hint"><strong>You can skip this step.</strong> You can use NanoMDM with no Apple push certificate. When NanoMDM starts without one, the helper makes a local placeholder push topic of the form <code>com.apple.mgmt.External.&lt;random UUID&gt;</code> and saves it in the state file as a local topic with no Apple push. The phone still enrolls and checks in with NanoMDM by itself every few hours. It runs waiting commands and profiles at that check-in. Instant push is off: the phone does not get a command right away. Actions that need instant push, such as locking the phone in seconds, do not work. If you give NanoMDM a real certificate later, the placeholder topic is replaced.</p>
+          <p class="hint">Apple now gives a push certificate only to approved MDM vendors, so a push certificate may not be possible for you. NanoMDM and enrollment still work without one. The rest of this step is only for a real push certificate. No paid Apple Developer account is needed: a free Apple ID works. The helper does not create any account and stores no Apple ID or password.</p>
           <p class="hint">First select <strong>Make a new key and certificate request (CSR)</strong>. The helper uses <code>openssl</code> to make a private key and a CSR file on this Mac. You can also make a CSR and key yourself with <code>openssl</code> or MicroMDM's mdmcert tools; then skip this first button and give the files below.</p>
           <button id="nanomdm-make-csr" type="button" class="secondary">Make a new key and certificate request (CSR)</button>
           <p id="nanomdm-csr-status" role="status"></p>
@@ -281,7 +282,7 @@
       </li>
       <li>
         <h4>Step 5. Manage the enrolled iPhone</h4>
-        <p class="hint"><strong>The Mac must be on and online.</strong> NanoMDM runs on this Mac. Commands and restriction profiles wait in NanoMDM until the iPhone connects through your tunnel address. If the Mac is off, NanoMDM is stopped, or the tunnel is down, the iPhone receives nothing.</p>
+        <p class="hint"><strong>The Mac must be on and online.</strong> NanoMDM runs on this Mac. Commands and restriction profiles wait in NanoMDM until the iPhone connects through your tunnel address. Without an Apple push certificate, the phone only runs waiting commands and profiles at its next check-in, every few hours. Instant push is off. If the Mac is off, NanoMDM is stopped, or the tunnel is down, the iPhone receives nothing.</p>
         <div class="buttons">
           <button id="nanomdm-refresh" type="button" class="secondary">Refresh phone list</button>
         </div>
@@ -337,6 +338,7 @@
       <li>Supervision itself is done by your supervisor tool with a partial backup restore, then it sets CloudConfigurationDetails on the phone. FamiliOS builds the CloudConfigurationDetails.plist for that step and can send SetCloudConfiguration over USB from the NanoMDM page.</li>
       <li>Wi-Fi mode serves the enrollment profile over plain http on your local network. Apple normally requires https for MDM URLs, so the iPhone may refuse to download the profile or reject the MDM payload. NanoMDM mode gives this Mac a real https address through a tunnel.</li>
       <li>In NanoMDM mode the helper downloads two free, open-source programs from GitHub: NanoMDM and MicroMDM's SCEP server. Nothing else is sent to the internet. The page links to the Apple Push Certificates Portal, which you open yourself.</li>
+      <li>NanoMDM mode works with no Apple push certificate. The helper then makes a local placeholder push topic and saves it in the state file. The phone still enrolls and checks in with NanoMDM by itself every few hours and runs waiting commands and profiles at that check-in. Instant push (lock in seconds, and so on) is off.</li>
       <li>Remote dashboard: the Mac runs the dashboard and NanoMDM, so the Mac must stay on and online. The managed iPhone only needs internet for commands and profiles. From another phone the dashboard asks for a PIN first; only a hash of the PIN is stored. Server setup and Build files stay on the Mac.</li>
       <li>Your typing and choices are saved in this browser only. No Apple ID or password is ever asked for or stored.</li>
     </ul>
