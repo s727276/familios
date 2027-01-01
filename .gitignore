@@ -1,0 +1,26 @@
+# Private data and secrets (created at run time)
+data/
+state.json
+auth.json
+*.key
+*.pem
+*.p12
+*.csr
+*.cer
+*.mobileconfig
+
+# Downloaded programs and build output
+bin/
+*.zip
+*.tar.gz
+
+# Caches
+__pycache__/
+test/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+node_modules/
+
+# OS files
+.DS_Store
