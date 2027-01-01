@@ -52,6 +52,7 @@ const nanomdmTunnelStatus = $('nanomdm-tunnel-status');
 const nanomdmLog = $('nanomdm-log');
 
 const nanomdmManageSection = $('nanomdm-manage-section');
+const nanomdmSuperviseConfirm = $('nanomdm-supervise-confirm');
 const nanomdmSuperviseBtn = $('nanomdm-supervise');
 const nanomdmSuperviseStatus = $('nanomdm-supervise-status');
 const nanomdmRefreshBtn = $('nanomdm-refresh');
@@ -746,17 +747,28 @@ async function handleSupervise() {
   if (nanomdmBusy) return;
   nanomdmBusy = true;
   updateNanoMdmButtons();
-  nanomdmSuperviseStatus.textContent = 'Sending CloudConfigurationDetails to the iPhone over USB.';
-  logTo(nanomdmLog, 'Sending CloudConfigurationDetails to the iPhone over USB. Keep the iPhone unlocked.');
+  nanomdmSuperviseStatus.textContent = 'Running the USB supervision step on this Mac. This can take a few minutes.';
+  logTo(nanomdmLog, 'Running the USB supervision step on this Mac. Keep the iPhone connected by USB.');
   try {
-    const result = await requestJson('/api/phone/set-cloud-config', {});
-    if (!result.ok) {
-      nanomdmSuperviseStatus.textContent = `ERROR: ${result.message}`;
-      logTo(nanomdmLog, `ERROR: ${result.message}`);
-      return;
+    const confirm = Boolean(nanomdmSuperviseConfirm && nanomdmSuperviseConfirm.checked);
+    const result = await requestJson('/api/phone/supervise', { confirm });
+    const lines = Array.isArray(result.lines) ? result.lines : [];
+    if (lines.length) {
+      for (const line of lines) logTo(nanomdmLog, line);
+    } else if (result.message) {
+      logTo(nanomdmLog, result.ok ? result.message : `ERROR: ${result.message}`);
     }
-    nanomdmSuperviseStatus.textContent = result.message;
-    logTo(nanomdmLog, result.message);
+    const lastLine = lines.length ? lines[lines.length - 1] : '';
+    if (result.ok) {
+      nanomdmSuperviseStatus.textContent = lastLine || result.message || 'Supervision is ON.';
+      if (nanomdmSuperviseConfirm) nanomdmSuperviseConfirm.checked = false;
+      refreshNanoMdmStatus();
+    } else if (result.status === 'action_needed') {
+      nanomdmSuperviseStatus.textContent = lastLine || result.message;
+      if (nanomdmSuperviseConfirm) nanomdmSuperviseConfirm.focus();
+    } else {
+      nanomdmSuperviseStatus.textContent = lastLine || `ERROR: ${result.message}`;
+    }
   } finally {
     nanomdmBusy = false;
     updateNanoMdmButtons();

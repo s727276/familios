@@ -25,11 +25,11 @@ iPhone only needs internet.
 
 It builds two kinds of files:
 
-- **`CloudConfigurationDetails.plist`** for the supervised iPhone. Your
-  supervisor tool uses it for the partial backup restore
-  (`python3 supervisor.py prepare`), then sets it on the phone with
-  `SetCloudConfiguration`. In NanoMDM mode the page can also send
-  `SetCloudConfiguration` over USB for you.
+- **`CloudConfigurationDetails.plist`** for the supervised iPhone. In
+  NanoMDM mode the page's one USB supervision step uses the current file
+  from Step 6 for the partial backup restore, then sets it on the phone
+  with `SetCloudConfiguration`. No separate supervisor tool is needed; the
+  supervisor code is part of FamiliOS in `supv/`.
 - **`.mobileconfig` profiles**: an enrollment profile (Wi-Fi mode or NanoMDM
   mode) and a restrictions profile (both modes).
 
@@ -175,12 +175,14 @@ How to use it with the iPhone:
 1. Turn off Find My on the iPhone and make a full backup, as you already do.
 2. Choose **Wi-Fi mode**, fill in the organization details, pick the panes to
    skip and any restrictions, then select **Build files**.
-3. Download `CloudConfigurationDetails.plist` and put it where your
-   supervisor tool expects it for the partial restore (`supervisor.py prepare`).
-   The `ConfigurationURL` value inside is the helper's LAN URL.
-4. Run the partial restore. The iPhone shows "Restore Completed", then "this
-   iPhone is owned by <org>", then it downloads the enrollment profile from
-   the Mac helper. Keep the helper running until setup finishes.
+3. Select **Build files**. The `CloudConfigurationDetails.plist` holds the
+   helper's LAN URL as `ConfigurationURL`.
+4. Run the partial restore with that file and the supervisor code in
+   `familios/supv/`. In NanoMDM mode the Step 7 **Supervise iPhone by USB**
+   button does the whole restore and supervision in one USB step. The iPhone
+   shows "Restore Completed", then "this iPhone is owned by <org>", then it
+   downloads the enrollment profile from the Mac helper. Keep the helper
+   running until setup finishes.
 5. Install the restrictions profile with **Install restrictions profile** in
    the phone controls, or open `familios-restrictions.mobileconfig` on the
    iPhone.
@@ -338,16 +340,46 @@ Select **Build files** in Step 6. In NanoMDM mode FamiliOS builds:
 The Mac helper stores all three files, and the tunnel serves the enrollment
 profile at the ConfigurationURL.
 
-Then connect the iPhone to the Mac with a USB cable, unlock it, and select
-**Supervise iPhone by USB** in Step 7. The no-erase method has two parts:
+Then connect the iPhone to the Mac with a USB cable and unlock it. In Step 7,
+first turn off Find My on the iPhone and make a full backup with Finder or
+iCloud. Check the box **I turned off Find My and made a full backup**, then
+select **Supervise iPhone by USB**. This is one USB step; no separate tool is
+needed. The Mac helper runs the supervisor code from `familios/supv/` and
+does the whole job:
 
-1. Your supervisor tool does a partial backup restore with the
-   `CloudConfigurationDetails.plist` from this page (this is the
-   `supervisor/` logic: partial backup restore first).
-2. The Mac helper sends `SetCloudConfiguration` over USB with
-   `IsSupervised = true` and `ConfigurationURL` pointing at the NanoMDM
-   enrollment profile, then reads `GetCloudConfiguration` back and reports
-   whether `IsSupervised` is true.
+1. Checks that the iPhone is connected, unlocked and on iOS 27. It refuses a
+   locked, untrusted or wrong-iOS iPhone, and it asks you to turn off Find My
+   and make a backup first.
+2. Pairs this Mac with the iPhone if needed. Tap Trust and type your passcode
+   on the iPhone only. The helper never asks for your Apple ID password or
+   your passcode on the Mac.
+3. Makes the small backup with the `CloudConfigurationDetails.plist` from
+   the current Step 6 build. It reads the current file for every run, so a
+   changed tunnel address is never stale. Then it restores that backup
+   without system files: `idevicebackup2 -u <UDID> restore --skip-apps
+   --remove --reboot <backup folder>`. It never uses `--system` and never
+   erases the iPhone.
+4. Tells you what to do on the iPhone screen, one step at a time: wait for the
+   restart, type your passcode on the iPhone, tap Trust if asked, stop on the
+   "Restore Completed" screen and do not tap Continue yet.
+5. Pairs again if needed, sends the existing `SetCloudConfiguration` with
+   `IsSupervised = true` and the current `ConfigurationURL`, and reads
+   `GetCloudConfiguration` back. It retries while the iPhone finishes
+   restarting.
+6. Writes plain lines that start with `OK:`, `ERROR:`, `STEP`, `NEXT:` or
+   `RESULT:` to the page log and to the plain text log file
+   `~/Downloads/supervisor/supervisor-<date>-<time>.log`. The small backup is
+   saved in `~/Downloads/supervisor/backup-<date>-<time>/`.
+
+The USB step needs `idevicebackup2` on the Mac:
+
+```bash
+brew install libimobiledevice
+```
+
+It also makes a private Python environment at `~/Library/Application
+Support/iPhoneSupervisor/.venv` with `pymobiledevice3==11.85.0` on the first
+run. That needs internet once and can take 1 to 2 minutes.
 
 After that, the iPhone downloads the enrollment profile from the tunnel,
 enrolls in NanoMDM (SCEP certificate, then `Authenticate` and `TokenUpdate`),
@@ -546,9 +578,14 @@ Or simply keep the iPhone connected by USB. Keep the iPhone unlocked.
 | List profiles on phone | `GetProfileList` through MCInstall | Yes |
 | Install restrictions profile | `InstallProfile` with the last built restrictions profile | Yes (the iPhone may ask you to tap Install) |
 
-The same USB bridge is used in NanoMDM mode by **Supervise iPhone by USB**:
-it sends `HelloHostIdentifier` and `SetCloudConfiguration` with
-CloudConfigurationDetails, then reads `GetCloudConfiguration` back.
+The Step 7 **Supervise iPhone by USB** button in NanoMDM mode uses the
+supervisor code in `familios/supv/` for the whole USB step: pairing, the small
+backup with the current `CloudConfigurationDetails.plist`, the partial
+restore with `idevicebackup2` (`--skip-apps --remove --reboot`, never
+`--system`), then `SetCloudConfiguration` with `IsSupervised = true` and the
+current `ConfigurationURL`, and the `GetCloudConfiguration` read-back. It
+never erases the phone and never asks for an Apple ID password or a passcode
+on the Mac.
 
 The helper uses only Python's standard library: `usbmuxd` plist messages over
 `/var/run/usbmuxd`, lockdown framing (4-byte big-endian length + XML plist),
@@ -602,7 +639,7 @@ Or both with `npm test` if npm is installed.
   PIN, no third-party MDM services named, tunnel URL check, push topic
   check, enrollment and SCEP URLs from the tunnel.
 
-**Python: 73 tests**
+**Python: 93 tests**
 
 - `test/test_server.py`: page and static file serving (and that the old
   third-party provider list is gone), blocked non-public paths, `/api/info`
@@ -616,7 +653,11 @@ Or both with `npm test` if npm is installed.
   login page for tunnel requests, 401 for APIs and `app.js` before the PIN,
   403 and plain errors for local-only routes, stripped remote status and info,
   remote device actions needing the page header, logout and PIN changes
-  ending sessions, and tunnel header or non-localhost `Host` detection.
+  ending sessions, and tunnel header or non-localhost `Host` detection,
+  the new USB supervision endpoint (409 before Build files, current-build
+  CloudConfigurationDetails bytes passed to the helper, the confirm flag,
+  and the plain lines returned to the page), and the USB checkbox on the
+  page.
 - `test/test_auth.py`: PIN format (6 to 12 ASCII digits), only a PBKDF2 hash
   and salt are stored (never the PIN, file mode 600), changing/removing needs
   the current PIN, sessions expire after idle time and after the maximum age,
@@ -638,6 +679,19 @@ Or both with `npm test` if npm is installed.
   commands queued with a plain "waits for the next check-in" message when the
   Apple push fails or is not set up, proxy routing (`/enroll`, `/scep`, `/mdm` forwarded; `/v1/...` never
   forwarded).
+- `test/test_server_usb.py` (3 tests): the USB page text and confirm box, the
+  `/api/phone/supervise` endpoint (409 before Build files, current-build
+  CloudConfigurationDetails bytes, the confirm flag, plain lines returned),
+  and the PIN gate for remote requests.
+- `test/test_usb_supervise.py` (17 tests): the one USB step with a fake
+  iPhone backend: safety stop before any device call when the box is not
+  checked, refusal for a locked iPhone and a wrong iOS version, pairing when
+  needed and again after the restart, the small backup holding the exact
+  current FamiliOS plist and not an old tunnel address, the restore and
+  SetCloudConfiguration payload, the GetCloudConfiguration read-back, retry
+  and timeout after the restart, already-supervised handling, every line
+  starting with `OK:`, `ERROR:`, `STEP`, `NEXT:` or `RESULT:`, the log file
+  on the Mac, and the restore command with no `--system` flag.
 - Not run here: the real NanoMDM and SCEP programs (the tests use fake local
   servers for their APIs).
 
@@ -671,10 +725,14 @@ Or both with `npm test` if npm is installed.
   `Cf-Connecting-Ip`, `Forwarded`, `Tailscale-User-Login`, and `Host`) with the
   real tunnel programs. If a tunnel forwards none of them, requests with a
   remote `Host` name are still treated as remote.
-- The supervisor tool: the `supervisor/` folder was not in this workspace,
-  so how it consumes `CloudConfigurationDetails.plist` was not checked here.
-  FamiliOS writes the file and can send SetCloudConfiguration over USB; the
-  partial backup restore step is still done by that tool.
+- The real USB supervision run from the page: connecting a real iPhone on
+  iOS 27, pairing, making the iOS 27 small backup with the current
+  `CloudConfigurationDetails.plist`, `idevicebackup2 restore --skip-apps
+  --remove --reboot`, pairing again in setup, `SetCloudConfiguration`, the
+  `GetCloudConfiguration` read-back, and the setup screen flow. The mock
+  tests cover the helper logic only; this needs Andrew's Mac and iPhone.
+- Installing `pymobiledevice3==11.85.0` in the private environment from the
+  Mac helper and running `idevicebackup2` from that environment.
 
 ## Privacy and security
 
@@ -769,6 +827,8 @@ familios/
   auth.py                  PIN hash, sessions and wrong-PIN rate limit for remote access
   server.py                Mac helper: static page, publish, enrollment files, MDM answers, phone API, NanoMDM API, remote PIN gate
   phone.py                 phone bridge: usbmuxd, lockdown, TLS, MCInstall, SetCloudConfiguration
+  usb_supervise.py         one-button USB supervision flow for the page: check, pair, backup, restore, SetCloudConfiguration, read-back, plain log
+  supv/                    supervisor package: iOS 27 small backup, idevicebackup2 restore, pymobiledevice3 helper, MCInstall retry, plain reporter
   nanomdm.py               NanoMDM manager: programs, SCEP CA, local proxy, push cert, tunnel check, webhook, commands
   css/style.css            simple, high-contrast styles
   js/
@@ -787,4 +847,7 @@ familios/
   data/                    created at run time: published files and data/nanomdm/ (not tracked)
 ```
 
-`webusb-supervise/` and the supervisor tool are not modified by FamiliOS.
+The separate supervisor tool is merged into FamiliOS in `supv/`; the page's
+**Supervise iPhone by USB** button runs it. The real USB run is not tested in
+the cloud workspace. `webusb-supervise/` is not part of FamiliOS and is not
+needed for the page's USB step.

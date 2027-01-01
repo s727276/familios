@@ -85,6 +85,14 @@ except Exception as exc:  # pragma: no cover - only if nanomdm.py is missing/bro
 else:
     NANOMDM_IMPORT_ERROR = ""
 
+try:
+    import usb_supervise as usb_supervisor
+except Exception as exc:  # pragma: no cover - only if supv/ is missing/broken
+    usb_supervisor = None
+    USB_SUPERVISOR_IMPORT_ERROR = str(exc)
+else:
+    USB_SUPERVISOR_IMPORT_ERROR = ""
+
 
 def lan_ip() -> str:
     """Best guess of this Mac's address on the local network. Sends no packets."""
@@ -856,6 +864,27 @@ class FamiliOSHandler(BaseHTTPRequestHandler):
             self.state.add_checkin(source, body)
             # No APNs push in Wi-Fi mode: answer with an empty plist and no commands.
             self.send_bytes(200, plistlib.dumps({}, fmt=plistlib.FMT_XML), "application/xml; charset=utf-8")
+            return
+
+        if path == "/api/phone/supervise":
+            data = self.read_json()
+            if data is None:
+                return
+            cloud = self.state.get_cloud_configuration()
+            if cloud is None:
+                self.send_json(409, {
+                    "ok": False,
+                    "message": "There is no CloudConfigurationDetails yet. Select Build files in Step 6 first.",
+                })
+                return
+            if usb_supervisor is None:
+                self.send_json(200, {
+                    "ok": False,
+                    "message": f"The USB supervision code could not be loaded: {USB_SUPERVISOR_IMPORT_ERROR}",
+                })
+                return
+            result = usb_supervisor.run(cloud, confirm=data.get("confirm") is True)
+            self.send_json(200, result)
             return
 
         if path == "/api/phone/set-cloud-config":
