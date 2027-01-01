@@ -24,7 +24,7 @@ import { normalizeRestrictions } from './restrictions.js';
  * @param {string[]} input.skipSetup
  * @param {string[]} [input.restrictions]
  * @param {string} [input.tunnelUrl]        NanoMDM mode: https tunnel address
- * @param {string} [input.topic]            NanoMDM mode: push topic from the push certificate
+ * @param {string} [input.topic]            NanoMDM mode: push topic from the push certificate, or the local placeholder topic without one
  * @param {string} [input.scepChallenge]    NanoMDM mode: SCEP challenge from the helper
  * @returns {{cloudConfigurationPlist: string, enrollmentMobileconfig: string|null, restrictionsMobileconfig: string|null, cloudConfiguration: object, restrictionIds: string[], warnings: string[]}}
  */

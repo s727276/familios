@@ -9,10 +9,16 @@ export const TAILSCALE_SERVE_DOCS_URL = 'https://tailscale.com/kb/1242/tailscale
 export const PROXY_PORT = 19100;
 export const DASHBOARD_PORT = 8787;
 
+/** Plain note shown in NanoMDM mode when there is no Apple push certificate. */
+export const NO_PUSH_TOPIC_NOTE =
+  'There is no Apple push certificate. The phone still enrolls and checks in with NanoMDM by itself every few hours. ' +
+  'It runs waiting commands and profiles at that check-in. Instant push is off. ' +
+  'Locking the phone in seconds and other actions that need instant push do not work.';
+
 /** The steps in NanoMDM mode, in order. Plain words, one idea per step. */
 export const NANOMDM_STEPS = Object.freeze([
   'Run NanoMDM on this Mac. Select Install NanoMDM programs, then select Start NanoMDM. The Mac helper downloads two free, open-source programs from GitHub: NanoMDM (the MDM server) and the SCEP server from the same project (it gives your iPhone its enrollment certificate). Keep NanoMDM started while you use this page.',
-  'Make the Apple push certificate. Select Make a new key and certificate request (CSR). The helper uses openssl to make a private key and a CSR file. Open identity.apple.com/pushcert in your browser and sign in with your free Apple ID. No paid Apple Developer account is needed. Choose Create a Certificate, upload the CSR file, then download the certificate file. Give the certificate file and the private key file to NanoMDM on this page: pick the files or type their paths. You can also make the CSR and key yourself with openssl or MicroMDM\'s mdmcert tools, then give those files here.',
+  'Make the Apple push certificate, or skip this step. Without a push certificate, NanoMDM makes a local placeholder push topic and saves it in its state. The phone still enrolls and checks in with NanoMDM by itself every few hours and runs waiting commands and profiles at that check-in. Instant push (lock in seconds, and so on) is off. To get a push certificate later: select Make a new key and certificate request (CSR). The helper uses openssl to make a private key and a CSR file. Open identity.apple.com/pushcert in your browser and sign in with your free Apple ID. No paid Apple Developer account is needed. Choose Create a Certificate, upload the CSR file, then download the certificate file. Give the certificate file and the private key file to NanoMDM on this page: pick the files or type their paths. You can also make the CSR and key yourself with openssl or MicroMDM\'s mdmcert tools, then give those files here.',
   'Give this Mac a real https address with a free tunnel. iOS only trusts https for the enrollment profile, so the iPhone cannot use a plain local address. Use Cloudflare Tunnel or Tailscale HTTPS, then type the tunnel address on this page. The tunnel forwards to the helper\'s local tunnel port.',
   'Connect the iPhone to this Mac by USB once to supervise it. The no-erase method has two parts: your supervisor tool does a partial backup restore with the CloudConfigurationDetails.plist from this page, then the Mac helper sends SetCloudConfiguration with IsSupervised true and ConfigurationURL pointing to the NanoMDM enrollment profile. Select Supervise iPhone by USB. After that the iPhone enrolls and shows up in the phone list.',
   'Manage the enrolled iPhone from the phone list. You can ask the iPhone for its information, list its profiles and install the restrictions profile. The Mac must be on and online: NanoMDM runs on this Mac, and the iPhone must reach the tunnel address to get commands and profiles. Tell the iPhone to check in, or wait for it to connect.',
@@ -45,7 +51,7 @@ export function validateTunnelUrl(input) {
 /** Check the push topic from the Apple push certificate, for example com.apple.mgmt.External.<uuid>. */
 export function validatePushTopic(input) {
   const text = typeof input === 'string' ? input.trim() : '';
-  if (!text) return { ok: false, error: 'NanoMDM has no push topic yet. Give NanoMDM the Apple push certificate first.' };
+  if (!text) return { ok: false, error: 'NanoMDM has no push topic yet. Start NanoMDM so it makes a local placeholder topic, or give NanoMDM the Apple push certificate first.' };
   if (!/^com\.apple\.mgmt\.[A-Za-z0-9.-]+$/.test(text) || text.length > 200) {
     return { ok: false, error: 'The push topic is not valid. Give NanoMDM the Apple push certificate again.' };
   }

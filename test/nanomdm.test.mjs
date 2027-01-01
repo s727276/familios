@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   APNS_PORTAL_URL,
   NANOMDM_STEPS,
+  NO_PUSH_TOPIC_NOTE,
   validateTunnelUrl,
   validatePushTopic,
   enrollmentUrlFromTunnel,
@@ -21,6 +22,22 @@ test('steps name the Apple push certificate portal, the free account rule, the h
   assert.match(all, /Supervise iPhone by USB/i);
   assert.match(all, /CloudConfigurationDetails/);
   assert.match(all, /Mac must be on and online/i);
+});
+
+test('steps say that the push certificate is optional and explain the local placeholder topic', () => {
+  const all = NANOMDM_STEPS.join(' ');
+  assert.match(all, /skip this step/i);
+  assert.match(all, /local placeholder push topic/i);
+  assert.match(all, /every few hours/i);
+  assert.match(all, /Instant push \(lock in seconds, and so on\) is off/i);
+});
+
+test('the no-push note states plainly that check-in still works and instant push is off', () => {
+  assert.match(NO_PUSH_TOPIC_NOTE, /no Apple push certificate/i);
+  assert.match(NO_PUSH_TOPIC_NOTE, /still enrolls and checks in with NanoMDM by itself every few hours/i);
+  assert.match(NO_PUSH_TOPIC_NOTE, /waiting commands and profiles at that check-in/i);
+  assert.match(NO_PUSH_TOPIC_NOTE, /Instant push is off/);
+  assert.match(NO_PUSH_TOPIC_NOTE, /Locking the phone in seconds/i);
 });
 
 test('the last step adds the remote dashboard on a second free tunnel with the exact commands', () => {
@@ -60,6 +77,7 @@ test('tunnel address must be https with a host name and no credentials', () => {
 test('push topic check accepts Apple MDM topics and rejects empty or bad text', () => {
   assert.equal(validatePushTopic('com.apple.mgmt.External.e3b8ceac-1f18-2c8e-8a63-dd17d99435d9').ok, true);
   assert.match(validatePushTopic('').error, /push topic/i);
+  assert.match(validatePushTopic('').error, /local placeholder topic/i);
   assert.match(validatePushTopic('com.example.other').error, /not valid/);
   assert.match(validatePushTopic('com.apple.mgmt.External.bad topic').error, /not valid/);
 });

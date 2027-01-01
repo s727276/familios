@@ -122,7 +122,11 @@ test('NanoMDM enrollment profile rejects bad tunnels, topics and challenges', ()
   assert.throws(() => buildNanoMdmEnrollmentProfile({ ...good, tunnelUrl: 'http://x.example' }), /https/);
   assert.throws(() => buildNanoMdmEnrollmentProfile({ ...good, tunnelUrl: 'https://user:pass@x.example' }), /password/);
   assert.throws(() => buildNanoMdmEnrollmentProfile({ ...good, topic: '' }), /push topic/i);
+  assert.throws(() => buildNanoMdmEnrollmentProfile({ ...good, topic: '' }), /local placeholder topic/i);
   assert.throws(() => buildNanoMdmEnrollmentProfile({ ...good, topic: 'com.example.bad' }), /push topic/i);
+  const localTopic = 'com.apple.mgmt.External.7f0d1e3a-2b4c-4d5e-8f90-123456789abc';
+  const local = buildNanoMdmEnrollmentProfile({ ...good, topic: localTopic, uuidFn: uuidMaker() });
+  assert.equal(local.PayloadContent[1].Topic, localTopic);
   assert.throws(() => buildNanoMdmEnrollmentProfile({ ...good, scepChallenge: '' }), /SCEP challenge/);
   assert.throws(() => buildNanoMdmEnrollmentProfile({ ...good, scepChallenge: 'has space' }), /SCEP challenge/);
   const blankOrg = buildNanoMdmEnrollmentProfile({ ...good, organizationName: '   ' });

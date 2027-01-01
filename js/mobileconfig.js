@@ -107,7 +107,8 @@ export function buildEnrollmentProfile({
  *  - com.apple.security.scep: gets the iPhone's enrollment certificate from
  *    the SCEP server that runs with NanoMDM, at https://<tunnel>/scep.
  *  - com.apple.mdm: points the iPhone at NanoMDM at https://<tunnel>/mdm,
- *    with the push topic from the Apple push certificate.
+ *    with the push topic from the Apple push certificate, or the local
+ *    placeholder topic when there is no push certificate.
  * SignMessage is true so NanoMDM can read the device certificate from the
  * Mdm-Signature header.
  */
@@ -126,7 +127,7 @@ export function buildNanoMdmEnrollmentProfile({
   const topicValue = typeof topic === 'string' ? topic.trim() : '';
   if (!NANOMDM_TOPIC_RE.test(topicValue) || topicValue.length > 200) {
     throw new Error(
-      'NanoMDM has no valid push topic yet. Give NanoMDM the Apple push certificate first (Step 3, step 2).'
+      'NanoMDM has no valid push topic yet. Start NanoMDM so it makes a local placeholder topic, or give NanoMDM the Apple push certificate first (Step 3, step 2).'
     );
   }
   const challenge = typeof scepChallenge === 'string' ? scepChallenge.trim() : '';
