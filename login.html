@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FamiliOS: enter your PIN</title>
+<link rel="stylesheet" href="./css/style.css">
+</head>
+<body class="login-page">
+<main id="main">
+  <h1>FamiliOS</h1>
+  <p class="banner"><strong>You are opening FamiliOS from another phone or computer.</strong> The Mac must stay on and online. The managed iPhone only needs internet.</p>
+
+  <section aria-labelledby="pin-gate-heading">
+    <h2 id="pin-gate-heading">Enter your PIN</h2>
+    <p class="hint" id="login-hint">FamiliOS asks for the PIN before it shows anything on a phone or another computer. You set the PIN on the Mac, in Settings on the Mac. The PIN is never sent back or saved in plain text.</p>
+
+    <form id="login-form" novalidate>
+      <div class="field">
+        <label for="login-pin">PIN</label>
+        <p class="hint" id="login-pin-hint">6 to 12 digits. Numbers only.</p>
+        <input id="login-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*"
+               autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="12"
+               aria-describedby="login-pin-hint login-error" required>
+        <p class="error" id="login-error" role="alert"></p>
+      </div>
+      <button id="login-submit" type="submit">Unlock FamiliOS</button>
+    </form>
+
+    <p id="login-status" role="status"></p>
+    <p class="hint">Your session ends after 30 minutes without use, or after 12 hours. After too many wrong PINs you must wait before trying again. If your session ends, reload this page to enter the PIN again.</p>
+  </section>
+</main>
+<script>
+(function () {
+  var form = document.getElementById('login-form');
+  var pinInput = document.getElementById('login-pin');
+  var errorEl = document.getElementById('login-error');
+  var statusEl = document.getElementById('login-status');
+  var button = document.getElementById('login-submit');
+
+  function setBusy(busy) {
+    button.disabled = busy;
+    button.textContent = busy ? 'Checking the PIN...' : 'Unlock FamiliOS';
+    button.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+
+  fetch('/api/session', { cache: 'no-store' })
+    .then(function (response) { return response.json(); })
+    .then(function (session) {
+      if (!session || session.ok !== true) return;
+      if (!session.remote) {
+        // This is the Mac itself. Show the dashboard.
+        window.location.href = '/';
+        return;
+      }
+      if (session.authenticated) {
+        window.location.href = '/';
+        return;
+      }
+      if (!session.pinConfigured) {
+        errorEl.textContent = '';
+        statusEl.textContent = 'Remote access is not set up yet. On the Mac, open http://localhost:8787, go to Settings on the Mac and set a PIN. Then reload this page.';
+        button.disabled = true;
+        pinInput.disabled = true;
+      }
+    })
+    .catch(function () {
+      statusEl.textContent = 'Could not reach the Mac helper. Check that the Mac is on and the tunnel is running, then reload this page.';
+    });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    errorEl.textContent = '';
+    statusEl.textContent = '';
+    var pin = pinInput.value.trim();
+    if (!/^\d{6,12}$/.test(pin)) {
+      errorEl.textContent = 'Enter the PIN. It is 6 to 12 digits. Numbers only.';
+      pinInput.focus();
+      return;
+    }
+    setBusy(true);
+    statusEl.textContent = 'Checking the PIN.';
+    fetch('/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: pin }),
+    })
+      .then(function (response) {
+        return response.json().then(function (data) { return { status: response.status, data: data }; });
+      })
+      .then(function (result) {
+        setBusy(false);
+        if (result.data && result.data.ok === true) {
+          statusEl.textContent = 'The PIN is correct. Opening FamiliOS.';
+          window.location.reload();
+          return;
+        }
+        pinInput.value = '';
+        errorEl.textContent = (result.data && result.data.message) || 'That PIN is not correct.';
+        pinInput.focus();
+      })
+      .catch(function () {
+        setBusy(false);
+        errorEl.textContent = 'Could not reach the Mac helper. Check that the Mac is on and the tunnel is running, then try again.';
+      });
+  });
+})();
+</script>
+</body>
+</html>
