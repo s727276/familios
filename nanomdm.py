@@ -439,6 +439,8 @@ class NanoMdmManager:
             "apiKey": "",
             "scepChallenge": "",
             "topic": "",
+            "topicLocal": False,
+            "topicLabel": "",
             "pushNotAfter": "",
             "devices": {},
             "pendingCommands": {},
@@ -454,6 +456,10 @@ class NanoMdmManager:
                 for key in ("tunnelUrl", "apiKey", "scepChallenge", "topic", "pushNotAfter"):
                     if isinstance(saved.get(key), str):
                         state[key] = saved[key]
+                if isinstance(saved.get("topicLocal"), bool):
+                    state["topicLocal"] = saved["topicLocal"]
+                if isinstance(saved.get("topicLabel"), str):
+                    state["topicLabel"] = saved["topicLabel"]
                 if isinstance(saved.get("devices"), dict):
                     state["devices"] = {str(k): v for k, v in saved["devices"].items() if isinstance(v, dict)}
                 if isinstance(saved.get("pendingCommands"), dict):
@@ -479,6 +485,19 @@ class NanoMdmManager:
         if not self.state.get("scepChallenge"):
             self.state["scepChallenge"] = secrets.token_hex(8)
 
+    def _ensure_topic_locked(self) -> None:
+        """Make a local placeholder push topic when no Apple push certificate is loaded."""
+        if self.state.get("topic"):
+            return
+        self.state["topic"] = f"com.apple.mgmt.External.{uuid.uuid4()}"
+        self.state["topicLocal"] = True
+        self.state["topicLabel"] = "local topic with no Apple push"
+        self._add_event_locked(
+            "No Apple push certificate. NanoMDM made a local placeholder push topic "
+            f"{self.state['topic']}. Instant push is off. The phone still checks in by itself "
+            "every few hours and runs waiting commands at that check-in."
+        )
+
     # ---------- status ----------
 
     def is_installed(self) -> bool:
@@ -495,8 +514,14 @@ class NanoMdmManager:
 
     def status(self) -> dict:
         with self.lock:
+            changed = False
             if not self.state.get("scepChallenge") or not self.state.get("apiKey"):
                 self._ensure_secrets_locked()
+                changed = True
+            if not self.state.get("topic"):
+                self._ensure_topic_locked()
+                changed = True
+            if changed:
                 self._save_state_locked()
             installed = self.is_installed()
             nm_running = self.nanomdm_running()
@@ -525,6 +550,8 @@ class NanoMdmManager:
                 "serverUrl": f"{tunnel}/mdm" if tunnel else "",
                 "scepUrl": f"{tunnel}/scep" if tunnel else "",
                 "topic": self.state.get("topic", ""),
+                "topicLocal": bool(self.state.get("topicLocal", False)),
+                "topicLabel": self.state.get("topicLabel", ""),
                 "pushNotAfter": self.state.get("pushNotAfter", ""),
                 "scepChallenge": self.state.get("scepChallenge", ""),
                 "csrAvailable": self.csr_path.is_file(),
@@ -678,13 +705,21 @@ class NanoMdmManager:
             topic = str(payload.get("topic", "")).strip()
             if not topic:
                 raise NanoMdmError("NanoMDM did not return a push topic for this certificate. Check the certificate and key files.")
+            was_local = bool(self.state.get("topicLocal", False))
             self.state["topic"] = topic
+            self.state["topicLocal"] = False
+            self.state["topicLabel"] = "Apple push certificate"
             self.state["pushNotAfter"] = str(payload.get("not_after", ""))
-            self._add_event_locked(f"Push certificate accepted. Topic: {topic}.")
+            event = f"Push certificate accepted. Topic: {topic}."
+            message = f"NanoMDM has the push certificate. The push topic is {topic}."
+            if was_local:
+                event += " The local placeholder topic was replaced."
+                message += " It replaced the local placeholder topic. Instant push is on now."
+            self._add_event_locked(event)
             self._save_state_locked()
             return {
                 "ok": True,
-                "message": f"NanoMDM has the push certificate. The push topic is {topic}.",
+                "message": message,
                 "topic": topic,
                 "notAfter": self.state["pushNotAfter"],
                 "status": self.status(),
@@ -808,6 +843,7 @@ class NanoMdmManager:
                 return {"ok": True, "message": "NanoMDM is already running on this Mac.", "status": self.status()}
             self._stop_locked()
             self._ensure_secrets_locked()
+            self._ensure_topic_locked()
             self.work_dir.mkdir(parents=True, exist_ok=True)
             self.logs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1072,21 +1108,34 @@ class NanoMdmManager:
                     "That phone is not in the list. Wait for the iPhone to enroll and check in, then refresh the phone list."
                 )
         quoted = urllib.parse.quote(device_id, safe="")
+        with self.lock:
+            local_topic = bool(self.state.get("topicLocal", False))
         code, payload, detail = self._api_put(f"/v1/enqueue/{quoted}", body)
         push_warning = ""
         if code >= 400:
-            if not payload.get("command_uuid"):
+            has_command = bool(payload.get("command_uuid"))
+            # With no push certificate NanoMDM has no APNs push data. It still
+            # stores the command, then reports a push error. Treat that as queued.
+            push_like = local_topic and (
+                "push" in detail.lower() or "push" in json.dumps(payload).lower()
+            )
+            if not has_command and not push_like:
                 raise NanoMdmError(
                     f"NanoMDM refused the command (status {code}): {detail[:300] or 'no details'}"
                 )
             # NanoMDM queued the command but the Apple push notification failed.
             # The iPhone still gets the command at its next check-in.
-            push_warning = self._push_warning(payload) or f"status {code}"
+            push_warning = self._push_warning(payload) or detail[:300] or f"status {code}"
         with self.lock:
             self.state.setdefault("pendingCommands", {})[command_uuid] = {
                 "requestType": request_type, "deviceId": device_id, "queued": now_iso(),
             }
-            note = f" (Apple push failed: {push_warning})" if push_warning else ""
+            if local_topic:
+                note = " (no Apple push: instant push is off, waits for the next check-in)"
+            elif push_warning:
+                note = f" (Apple push failed: {push_warning})"
+            else:
+                note = ""
             self._add_event_locked(
                 f"Command {request_type} queued for phone {device.get('udid') or device_id[:8]}{note}.",
                 "command", device_id,
@@ -1098,6 +1147,7 @@ class NanoMdmManager:
             "requestType": request_type,
             "apiResult": payload,
             "pushWarning": push_warning,
+            "topicLocal": local_topic,
         }
 
     def device_command(self, device_id: str, request_type: str) -> dict:
@@ -1109,7 +1159,12 @@ class NanoMdmManager:
             f"Asked NanoMDM to {label}. The command is queued. "
             "It arrives when the iPhone connects through your tunnel. The phone list updates after the iPhone answers."
         )
-        if result.get("pushWarning"):
+        if result.get("topicLocal"):
+            message += (
+                " There is no Apple push certificate, so instant push is off. "
+                "The phone still checks in with NanoMDM by itself every few hours and runs the waiting command at the next check-in."
+            )
+        elif result.get("pushWarning"):
             message += (
                 f" Note: NanoMDM could not send the Apple push notification ({result['pushWarning']}). "
                 "The command waits in NanoMDM until the iPhone checks in."
@@ -1132,7 +1187,12 @@ class NanoMdmManager:
             "The iPhone gets it when it connects through your tunnel, and may ask you to approve it. "
             "Tap Install on the iPhone. The phone list updates after the iPhone answers."
         )
-        if result.get("pushWarning"):
+        if result.get("topicLocal"):
+            message += (
+                " There is no Apple push certificate, so instant push is off. "
+                "The phone still checks in with NanoMDM by itself every few hours and runs the waiting profile at the next check-in."
+            )
+        elif result.get("pushWarning"):
             message += (
                 f" Note: NanoMDM could not send the Apple push notification ({result['pushWarning']}). "
                 "The profile waits in NanoMDM until the iPhone checks in."
