@@ -20,6 +20,11 @@ test('steps name the Apple push certificate portal, the free account rule, the h
   assert.match(all, /https address/i);
   assert.match(all, /free tunnel/i);
   assert.match(all, /Supervise iPhone by USB/i);
+  assert.match(all, /one USB step; no separate tool is needed/i);
+  assert.match(all, /small backup with the CloudConfigurationDetails\.plist from the current Step 6 build/i);
+  assert.match(all, /restores it without system files/i);
+  assert.match(all, /SetCloudConfiguration with IsSupervised true and ConfigurationURL/i);
+  assert.match(all, /GetCloudConfiguration back/i);
   assert.match(all, /CloudConfigurationDetails/);
   assert.match(all, /Mac must be on and online/i);
 });
