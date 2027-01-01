@@ -46,6 +46,7 @@ class FakeBackend:
             device_class="iPhone",
             locked=False,
             paired=True,
+            setup_mode=None,
         )
         device.update(device_overrides)
         self.device = DeviceInfo(**device)

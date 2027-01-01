@@ -34,6 +34,9 @@ class DeviceInfo:
     device_class: str = ""
     locked: bool = False
     paired: bool = False
+    # True when the iPhone is in the setup screens, False in normal mode,
+    # None when the helper could not read the setup state.
+    setup_mode: Optional[bool] = None
 
     @classmethod
     def from_helper(cls, data: dict) -> "DeviceInfo":
@@ -48,6 +51,7 @@ class DeviceInfo:
             device_class=str(data.get("device_class") or ""),
             locked=bool(data.get("locked", False)),
             paired=bool(data.get("paired", False)),
+            setup_mode=data.get("setup_mode") if isinstance(data.get("setup_mode"), bool) else None,
         )
 
     def manifest(self) -> dict:

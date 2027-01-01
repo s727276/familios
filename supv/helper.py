@@ -67,7 +67,22 @@ async def _connect(udid):
     return await create_using_usbmux(serial=udid or None, connection_type="USB", autopair=False)
 
 
-def _info_from_lockdown(ld) -> dict:
+async def _setup_mode(ld):
+    """True when the iPhone is in the setup screens, False in normal mode, None when unknown."""
+    if not getattr(ld, "paired", False):
+        return None
+    value = None
+    for key in ("SetupDone", "SetupFinishedAllSteps"):
+        try:
+            value = await ld.get_value(key=key, domain="com.apple.PurpleBuddy")
+        except Exception:  # noqa: BLE001 - a missing key is not a fatal error
+            continue
+        if isinstance(value, bool):
+            return not value
+    return None
+
+
+async def _info_from_lockdown(ld) -> dict:
     values = dict(getattr(ld, "all_values", {}) or {})
     return {
         "name": values.get("DeviceName") or "",
@@ -79,13 +94,14 @@ def _info_from_lockdown(ld) -> dict:
         "device_class": values.get("DeviceClass") or "",
         "locked": bool(values.get("PasswordProtected", False)),
         "paired": bool(getattr(ld, "paired", False)),
+        "setup_mode": await _setup_mode(ld),
     }
 
 
 async def op_info(args) -> dict:
     ld = await _connect(args.get("udid"))
     try:
-        return {"ok": True, "info": _info_from_lockdown(ld)}
+        return {"ok": True, "info": await _info_from_lockdown(ld)}
     finally:
         await ld.close()
 
@@ -99,7 +115,7 @@ async def op_pair(args) -> dict:
         await ld.close()
     fresh = await _connect(args.get("udid"))
     try:
-        return {"ok": True, "info": _info_from_lockdown(fresh)}
+        return {"ok": True, "info": await _info_from_lockdown(fresh)}
     finally:
         await fresh.close()
 

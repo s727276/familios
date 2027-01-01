@@ -38,6 +38,9 @@ from supv.settings import Paths
 
 ALLOWED_PREFIXES = ("OK:", "ERROR:", "STEP ", "NEXT:", "RESULT:")
 
+SUPERVISE_BUTTON = "Supervise iPhone by USB"
+SUPERVISE_ONLY_BUTTON = "Send supervision setting only (phone is in setup)"
+
 SAFETY_LINES = (
     "Before this helper changes anything on the iPhone, do these things on the iPhone:",
     "1. Turn off Find My. Open Settings, tap your name, tap Find My, tap Find My iPhone, then turn it off.",
@@ -187,7 +190,9 @@ def _run_flow(
     timeout_seconds: float,
     sleep: Callable[[float], None],
     clock: Callable[[], float],
+    supervise_only: bool = False,
 ) -> int:
+    button = SUPERVISE_ONLY_BUTTON if supervise_only else SUPERVISE_BUTTON
     reporter.ok(f"Log file: {reporter.log_path}")
 
     if not cloud_plist_bytes:
@@ -226,7 +231,7 @@ def _run_flow(
     reporter.next(NO_SECRETS_LINE)
     if not confirm:
         reporter.next("On the page, check the box: I turned off Find My and made a full backup.")
-        reporter.next("Then select Supervise iPhone by USB again.")
+        reporter.next(f"Then select {button} again.")
         reporter.result_action_needed("Nothing was changed on the iPhone. Confirm the safety steps first.")
         return 2
     reporter.ok("You confirmed Find My is off and a full backup is made.")
@@ -239,7 +244,7 @@ def _run_flow(
         info = backend.info()
     except DeviceError as error:
         reporter.error(f"Could not read the iPhone: {describe_error(error)}")
-        reporter.next("Connect the iPhone with a USB cable and unlock it. Then select Supervise iPhone by USB again.")
+        reporter.next(f"Connect the iPhone with a USB cable and unlock it. Then select {button} again.")
         reporter.result_failed("No iPhone could be read over USB. Nothing was changed.")
         return 1
     reporter.ok(f"Found {_device_line(info)}")
@@ -264,7 +269,7 @@ def _run_flow(
             reporter.error(f"Pairing failed: {describe_error(error)}")
             reporter.result_failed(
                 "The iPhone is not paired. Nothing was changed. "
-                "Tap Trust on the iPhone, then select Supervise iPhone by USB again."
+                f"Tap Trust on the iPhone, then select {button} again."
             )
             return 1
         if not info.paired:
@@ -304,49 +309,92 @@ def _run_flow(
         return 0
     reporter.ok("Supervision is OFF. The USB supervision step continues.")
 
-    reporter.step("Making the small backup with the current CloudConfigurationDetails.plist.")
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    backup_root = Path(paths.logs_dir) / f"backup-{timestamp}"
-    if backup_root.exists():
-        backup_root = Path(paths.logs_dir) / f"backup-{timestamp}-{int(time.time() * 1000) % 1000}"
-    try:
-        backup_mod.write_backup(
-            backup_root,
-            info.udid,
-            device_manifest=info.manifest(),
-            cloud_configuration_plist=bytes(cloud_plist_bytes),
+    if supervise_only:
+        reporter.step("Skipping the backup and the restore. The iPhone is already in the setup screens.")
+        reporter.ok("This run does not make a backup or restore. The iPhone is already in the setup screens.")
+        reporter.next(
+            "On the iPhone: stay on the setup screen, for example on the Restore Completed screen. "
+            "Do NOT tap Continue yet."
         )
-        problems = backup_mod.verify_backup(backup_root, info.udid)
-        file_id = backup_mod.backup_file_id(backup_mod.DOMAIN, backup_mod.DETAILS_REL_PATH)
-        payload_path = backup_root / info.udid / file_id[:2] / file_id
-        if payload_path.read_bytes() != bytes(cloud_plist_bytes):
-            problems.append("the backup does not hold the current FamiliOS CloudConfigurationDetails.plist")
-    except Exception as error:  # noqa: BLE001 - report the exact error and stop
-        reporter.error(f"Could not make the backup: {type(error).__name__}: {error}")
-        reporter.result_failed("The backup was not made. Nothing was changed on the iPhone.")
-        return 1
-    if problems:
-        for problem in problems:
-            reporter.error(f"Backup check failed: {problem}")
-        reporter.result_failed("The backup is not valid. Nothing was changed on the iPhone.")
-        return 1
-    reporter.ok(f"The small backup is ready at: {backup_root}")
+        reporter.next("Keep the USB cable connected.")
+    else:
+        reporter.step("Making the small backup with the current CloudConfigurationDetails.plist.")
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup_root = Path(paths.logs_dir) / f"backup-{timestamp}"
+        if backup_root.exists():
+            backup_root = Path(paths.logs_dir) / f"backup-{timestamp}-{int(time.time() * 1000) % 1000}"
+        try:
+            backup_mod.write_backup(
+                backup_root,
+                info.udid,
+                device_manifest=info.manifest(),
+                cloud_configuration_plist=bytes(cloud_plist_bytes),
+            )
+            problems = backup_mod.verify_backup(backup_root, info.udid)
+            file_id = backup_mod.backup_file_id(backup_mod.DOMAIN, backup_mod.DETAILS_REL_PATH)
+            payload_path = backup_root / info.udid / file_id[:2] / file_id
+            if payload_path.read_bytes() != bytes(cloud_plist_bytes):
+                problems.append("the backup does not hold the current FamiliOS CloudConfigurationDetails.plist")
+        except Exception as error:  # noqa: BLE001 - report the exact error and stop
+            reporter.error(f"Could not make the backup: {type(error).__name__}: {error}")
+            reporter.result_failed("The backup was not made. Nothing was changed on the iPhone.")
+            return 1
+        if problems:
+            for problem in problems:
+                reporter.error(f"Backup check failed: {problem}")
+            reporter.result_failed("The backup is not valid. Nothing was changed on the iPhone.")
+            return 1
+        reporter.ok(f"The small backup is ready at: {backup_root}")
 
-    reporter.step(
-        "Restoring the small backup without system files. "
-        "This puts the iPhone into the setup screens and keeps your data."
-    )
-    reporter.next("The iPhone will restart by itself. Keep the USB cable connected. Do not open Finder.")
-    try:
-        backend.restore(backup_root, info.udid, on_line=reporter.tool)
-    except DeviceError as error:
-        reporter.error(f"The restore failed: {describe_error(error)}")
-        reporter.result_failed(
-            "The restore did not finish. Do not send the supervision setting yet. "
-            "Fix the error above and select Supervise iPhone by USB again."
+        reporter.step(
+            "Restoring the small backup without system files. "
+            "This puts the iPhone into the setup screens and keeps your data."
         )
-        return 1
-    reporter.ok("Restore finished. The iPhone will restart now.")
+        reporter.next("The iPhone will restart by itself. Keep the USB cable connected. Do not open Finder.")
+        restore_error = None
+        try:
+            backend.restore(backup_root, info.udid, on_line=reporter.tool)
+        except DeviceError as error:
+            restore_error = describe_error(error)
+            reporter.error(f"idevicebackup2 reported a restore error: {restore_error}")
+        if restore_error is None:
+            reporter.ok("Restore finished. The iPhone will restart now.")
+        else:
+            reporter.step("Checking where the iPhone is after the restore error.")
+            reporter.next(
+                "idevicebackup2 often prints a restore error at the end because the iPhone restarts and "
+                "disconnects during the reboot. The helper now asks the iPhone for its state."
+            )
+            try:
+                after = backend.info()
+            except DeviceError as error:
+                reporter.error(f"Could not read the iPhone after the restore: {describe_error(error)}")
+                reporter.result_failed(
+                    "The restore did not finish and the iPhone could not be read. "
+                    f"Keep the USB cable connected, then select {button} again."
+                )
+                return 1
+            if after.setup_mode is True:
+                reporter.ok(
+                    "The iPhone is connected over USB and is in the setup screens. "
+                    "The restore worked even though idevicebackup2 printed an error."
+                )
+                reporter.next("The helper continues with SetCloudConfiguration.")
+            else:
+                if after.setup_mode is False:
+                    reporter.error(
+                        "The iPhone is still in normal mode. The restore did not put it into the setup screens."
+                    )
+                else:
+                    reporter.error(
+                        "The helper cannot tell whether the iPhone is in the setup screens or in normal mode."
+                    )
+                reporter.result_failed(
+                    "The restore failed and the iPhone is not in the setup screens. "
+                    "Do not send the supervision setting yet. "
+                    f"Fix the error above and select {button} again."
+                )
+                return 1
     reporter.next("On the iPhone: wait for the restart. It can take a few minutes. Keep the cable connected.")
     reporter.next('On the iPhone: press the Home button or swipe up on the "Press home to upgrade" screen.')
     reporter.next("On the iPhone: type your passcode on the iPhone.")
@@ -370,7 +418,7 @@ def _run_flow(
     if not outcome.success:
         reporter.result_failed(outcome.message)
         reporter.next("Keep the USB cable connected and the iPhone on the setup screen.")
-        reporter.next("Then select Supervise iPhone by USB again.")
+        reporter.next(f"Then select {button} again.")
         return 1
     if outcome.already_supervised:
         reporter.ok("The iPhone was already supervised.")
@@ -400,6 +448,7 @@ def run(
     timeout_seconds: float = 180.0,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    supervise_only: bool = False,
 ) -> dict:
     """Run the USB supervision step and return plain lines for the page."""
     paths = paths or Paths.for_home()
@@ -423,6 +472,7 @@ def run(
             timeout_seconds=timeout_seconds,
             sleep=sleep,
             clock=clock,
+            supervise_only=supervise_only,
         )
     except Exception as error:  # noqa: BLE001 - last resort: plain line, details in the log
         reporter.error(f"Unexpected error: {type(error).__name__}: {error}")

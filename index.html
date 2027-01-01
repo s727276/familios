@@ -35,7 +35,7 @@
       <li>On the Mac, open FamiliOS at <code>http://localhost:8787</code>. In NanoMDM mode, do steps 1 to 3: run NanoMDM, give NanoMDM the Apple push certificate (or skip it: NanoMDM then makes a local placeholder push topic and instant push is off), and save the https tunnel address that points to port 19100.</li>
       <li>On the Mac, select Build files in Step 6. This builds CloudConfigurationDetails and the enrollment profile. If you want restrictions, check them in Step 5 first, then select Build files again.</li>
       <li>On the Mac, in Settings on the Mac, set a PIN for this remote dashboard. Start a second free tunnel to port 8787 and open its https address on this phone.</li>
-      <li>Connect the managed iPhone to the Mac by USB once and unlock it. On the Mac, turn off Find My and make a full backup. In Step 7, check the confirm box and select Supervise iPhone by USB. The Mac does the whole USB step: the small backup with the CloudConfigurationDetails.plist from the current build, the partial restore without system files, then SetCloudConfiguration with IsSupervised true and the current ConfigurationURL.</li>
+      <li>Connect the managed iPhone to the Mac by USB once and unlock it. On the Mac, turn off Find My and make a full backup. In Step 7, check the confirm box and select Supervise iPhone by USB. The Mac does the whole USB step: the small backup with the CloudConfigurationDetails.plist from the current build, the partial restore without system files, then SetCloudConfiguration with IsSupervised true and the current ConfigurationURL. If idevicebackup2 prints a restore error but the iPhone is now in the setup screens, the helper continues with SetCloudConfiguration. If the iPhone is already on the setup screen, select Send supervision setting only (phone is in setup) to skip the backup and the restore.</li>
       <li>The managed iPhone downloads the enrollment profile from the tunnel address and enrolls. The managed iPhone only needs internet. When it enrolls, it shows up under Your iPhone above.</li>
       <li>Select Install restrictions profile above, then tap Install on the managed iPhone. The Mac must stay on and online for the iPhone to get the profile and commands.</li>
     </ol>
@@ -283,9 +283,14 @@
           <label for="nanomdm-supervise-confirm">I turned off Find My and made a full backup</label>
           <span class="hint" id="nanomdm-supervise-confirm-hint">Check this box before the restore. Without it, the helper stops before it changes anything on the iPhone.</span>
         </div>
-        <button id="nanomdm-supervise" type="button">Supervise iPhone by USB</button>
+        <div class="buttons">
+          <button id="nanomdm-supervise" type="button">Supervise iPhone by USB</button>
+          <button id="nanomdm-supervise-only" type="button" class="secondary">Send supervision setting only (phone is in setup)</button>
+        </div>
         <p id="nanomdm-supervise-status" role="status"></p>
         <p class="hint">When the iPhone restarts into the setup screens, stop on the "Restore Completed" screen and do not tap Continue yet. The helper pairs again if needed, sends the supervision setting, and reads it back by itself. Keep the USB cable connected until the last <code>RESULT</code> line.</p>
+        <p class="hint"><code>idevicebackup2</code> can print a restore error at the end because the iPhone restarts during the reboot. When that happens, the helper asks the iPhone for its state. If the iPhone is in the setup screens, the helper continues with <code>SetCloudConfiguration</code> by itself. If the iPhone is still in normal mode, the helper stops and sends nothing.</p>
+        <p class="hint">If the iPhone is already on the setup screen, check the confirm box and select <strong>Send supervision setting only (phone is in setup)</strong>. That button skips the backup and the restore and goes straight to pairing if needed, <code>SetCloudConfiguration</code>, and the <code>GetCloudConfiguration</code> read-back. The same checks apply: iOS 27 only, unlocked, and trusted.</p>
       </li>
       <li>
         <h4>Step 5. Manage the enrolled iPhone</h4>
@@ -342,7 +347,7 @@
     <h2 id="notes-heading">Read this before you start</h2>
     <ul class="notes">
       <li>FamiliOS only builds files, runs NanoMDM on your own Mac, and talks to your own iPhone. It does not erase the phone and does not make a backup.</li>
-      <li>Supervision is one USB step in FamiliOS's NanoMDM mode. Select Supervise iPhone by USB in Step 7 after you build the files. The Mac helper runs the supervisor code from this repo: it checks the iPhone, pairs if needed, makes the small backup with the current CloudConfigurationDetails.plist, restores it without system files, then sends SetCloudConfiguration and reads it back. It never erases the phone and never asks for your Apple ID password or passcode on the Mac.</li>
+      <li>Supervision is one USB step in FamiliOS's NanoMDM mode. Select Supervise iPhone by USB in Step 7 after you build the files. The Mac helper runs the supervisor code from this repo: it checks the iPhone, pairs if needed, makes the small backup with the current CloudConfigurationDetails.plist, restores it without system files, then sends SetCloudConfiguration and reads it back. If idevicebackup2 prints a restore error but the iPhone is now in the setup screens, the helper continues with SetCloudConfiguration. If the phone is already on the setup screen, select Send supervision setting only (phone is in setup): it skips the backup and the restore and only sends SetCloudConfiguration. Both buttons use the same checks and log file. The helper never erases the phone and never asks for your Apple ID password or passcode on the Mac.</li>
       <li>Wi-Fi mode serves the enrollment profile over plain http on your local network. Apple normally requires https for MDM URLs, so the iPhone may refuse to download the profile or reject the MDM payload. NanoMDM mode gives this Mac a real https address through a tunnel.</li>
       <li>In NanoMDM mode the helper downloads two free, open-source programs from GitHub: NanoMDM and MicroMDM's SCEP server. Nothing else is sent to the internet. The page links to the Apple Push Certificates Portal, which you open yourself.</li>
       <li>NanoMDM mode works with no Apple push certificate. The helper then makes a local placeholder push topic and saves it in the state file. The phone still enrolls and checks in with NanoMDM by itself every few hours and runs waiting commands and profiles at that check-in. Instant push (lock in seconds, and so on) is off.</li>

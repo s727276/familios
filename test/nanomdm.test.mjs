@@ -25,6 +25,8 @@ test('steps name the Apple push certificate portal, the free account rule, the h
   assert.match(all, /restores it without system files/i);
   assert.match(all, /SetCloudConfiguration with IsSupervised true and ConfigurationURL/i);
   assert.match(all, /GetCloudConfiguration back/i);
+  assert.match(all, /Send supervision setting only \(phone is in setup\)/);
+  assert.match(all, /restore error but the iPhone is now in the setup screens/i);
   assert.match(all, /CloudConfigurationDetails/);
   assert.match(all, /Mac must be on and online/i);
 });

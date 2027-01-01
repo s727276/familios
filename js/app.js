@@ -54,6 +54,7 @@ const nanomdmLog = $('nanomdm-log');
 const nanomdmManageSection = $('nanomdm-manage-section');
 const nanomdmSuperviseConfirm = $('nanomdm-supervise-confirm');
 const nanomdmSuperviseBtn = $('nanomdm-supervise');
+const nanomdmSuperviseOnlyBtn = $('nanomdm-supervise-only');
 const nanomdmSuperviseStatus = $('nanomdm-supervise-status');
 const nanomdmRefreshBtn = $('nanomdm-refresh');
 const nanomdmDevicesStatus = $('nanomdm-devices-status');
@@ -400,6 +401,7 @@ function updateNanoMdmButtons() {
   nanomdmCheckTunnelBtn.disabled = nanomdmBusy || !hasHelper;
   nanomdmRefreshBtn.disabled = nanomdmBusy || !hasHelper;
   nanomdmSuperviseBtn.disabled = nanomdmBusy || !hasHelper;
+  nanomdmSuperviseOnlyBtn.disabled = nanomdmBusy || !hasHelper;
 }
 
 // ---------- NanoMDM status and phone list ----------
@@ -743,15 +745,18 @@ async function handleInstallRestrictions(deviceId) {
   if (result && !result.ok) deviceTargets().status.textContent = `ERROR: ${result.message}`;
 }
 
-async function handleSupervise() {
+async function handleSupervise(superviseOnly = false) {
   if (nanomdmBusy) return;
   nanomdmBusy = true;
   updateNanoMdmButtons();
-  nanomdmSuperviseStatus.textContent = 'Running the USB supervision step on this Mac. This can take a few minutes.';
-  logTo(nanomdmLog, 'Running the USB supervision step on this Mac. Keep the iPhone connected by USB.');
+  const startText = superviseOnly
+    ? 'Sending the supervision setting only. This skips the backup and the restore.'
+    : 'Running the USB supervision step on this Mac. This can take a few minutes.';
+  nanomdmSuperviseStatus.textContent = startText;
+  logTo(nanomdmLog, `${startText} Keep the iPhone connected by USB.`);
   try {
     const confirm = Boolean(nanomdmSuperviseConfirm && nanomdmSuperviseConfirm.checked);
-    const result = await requestJson('/api/phone/supervise', { confirm });
+    const result = await requestJson('/api/phone/supervise', { confirm, superviseOnly });
     const lines = Array.isArray(result.lines) ? result.lines : [];
     if (lines.length) {
       for (const line of lines) logTo(nanomdmLog, line);
@@ -1244,7 +1249,8 @@ function attachEvents() {
     await refreshNanoMdmStatus();
     logTo(nanomdmLog, 'RESULT: OK. The phone list is up to date.');
   });
-  nanomdmSuperviseBtn.addEventListener('click', handleSupervise);
+  nanomdmSuperviseBtn.addEventListener('click', () => handleSupervise(false));
+  nanomdmSuperviseOnlyBtn.addEventListener('click', () => handleSupervise(true));
 
   remoteRefreshBtn.addEventListener('click', handleRemoteRefresh);
   remoteSignOutBtn.addEventListener('click', handleSignOut);

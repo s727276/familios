@@ -883,7 +883,11 @@ class FamiliOSHandler(BaseHTTPRequestHandler):
                     "message": f"The USB supervision code could not be loaded: {USB_SUPERVISOR_IMPORT_ERROR}",
                 })
                 return
-            result = usb_supervisor.run(cloud, confirm=data.get("confirm") is True)
+            result = usb_supervisor.run(
+                cloud,
+                confirm=data.get("confirm") is True,
+                supervise_only=data.get("superviseOnly") is True,
+            )
             self.send_json(200, result)
             return
 

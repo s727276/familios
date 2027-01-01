@@ -50,7 +50,7 @@ class UsbSuperviseTestCase(unittest.TestCase):
         self.paths = Paths.for_home(Path(self.tmp.name))
         self.clock = FakeClock()
 
-    def run_step(self, backend=None, cloud=None, confirm=True, timeout_seconds=20.0):
+    def run_step(self, backend=None, cloud=None, confirm=True, timeout_seconds=20.0, supervise_only=False):
         return usb_supervise.run(
             cloud_bytes() if cloud is None else cloud,
             confirm=confirm,
@@ -59,6 +59,7 @@ class UsbSuperviseTestCase(unittest.TestCase):
             timeout_seconds=timeout_seconds,
             sleep=self.clock.sleep,
             clock=self.clock.clock,
+            supervise_only=supervise_only,
         )
 
     def backup_payload(self, backup_root):
@@ -204,14 +205,68 @@ class FullFlowTests(UsbSuperviseTestCase):
         self.assertIn("ERROR: Could not read the iPhone:", "\n".join(result["lines"]))
         self.assertIn("RESULT: FAILED.", "\n".join(result["lines"]))
 
-    def test_restore_failure_stops_before_set_cloud_configuration(self):
+    def test_restore_error_but_iphone_in_setup_continues_to_set_cloud_configuration(self):
+        backend = FakeBackend(setup_mode=True)
+        backend.restore_error = DeviceError(ErrorCode.RESTORE_FAILED, "Restore Failed (Error Code 5).")
+        result = self.run_step(backend=backend)
+        out = "\n".join(result["lines"])
+        self.assertTrue(result["ok"], out)
+        self.assertEqual(result["status"], "success")
+        self.assertIn("ERROR: idevicebackup2 reported a restore error: Restore Failed (Error Code 5).", out)
+        self.assertIn("The iPhone is connected over USB and is in the setup screens.", out)
+        self.assertIn("The helper continues with SetCloudConfiguration.", out)
+        self.assertIn("RESULT: SUCCESS.", out)
+        self.assertEqual(backend.calls.count("info"), 2)
+        self.assertEqual(backend.calls.count("restore"), 1)
+        self.assertEqual(backend.calls.count("set"), 1)
+        self.assertEqual(backend.sent_configs[0]["ConfigurationURL"], URL)
+        for line in result["lines"]:
+            self.assertTrue(line.startswith(ALLOWED_PREFIXES), line)
+
+    def test_restore_error_and_iphone_in_normal_mode_fails_before_set(self):
+        backend = FakeBackend(setup_mode=False)
+        backend.restore_error = DeviceError(ErrorCode.RESTORE_FAILED, "Restore Failed (Error Code 5).")
+        result = self.run_step(backend=backend)
+        out = "\n".join(result["lines"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("ERROR: The iPhone is still in normal mode.", out)
+        self.assertIn("RESULT: FAILED.", out)
+        self.assertNotIn("set", backend.calls)
+
+    def test_restore_error_and_unknown_state_fails_before_set(self):
         backend = FakeBackend()
         backend.restore_error = DeviceError(ErrorCode.RESTORE_FAILED, "Restore Failed (Error Code 5).")
         result = self.run_step(backend=backend)
+        out = "\n".join(result["lines"])
         self.assertFalse(result["ok"])
         self.assertEqual(result["status"], "failed")
-        self.assertIn("ERROR: The restore failed: Restore Failed (Error Code 5).", "\n".join(result["lines"]))
+        self.assertIn("ERROR: The helper cannot tell whether the iPhone is in the setup screens", out)
         self.assertNotIn("set", backend.calls)
+
+    def test_restore_error_and_iphone_not_connected_fails_before_set(self):
+        backend = FakeBackend(setup_mode=True)
+        backend.restore_error = DeviceError(ErrorCode.RESTORE_FAILED, "Restore Failed (Error Code 5).")
+        backend.info_script = [backend.device, DeviceError(ErrorCode.NOT_CONNECTED, "still restarting")]
+        result = self.run_step(backend=backend)
+        out = "\n".join(result["lines"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("ERROR: Could not read the iPhone after the restore:", out)
+        self.assertIn("select Supervise iPhone by USB again", out)
+        self.assertNotIn("set", backend.calls)
+
+    def test_restore_clean_still_goes_to_set_cloud_configuration(self):
+        backend = FakeBackend()
+        backend.restore_lines = ["Restore Successful."]
+        result = self.run_step(backend=backend)
+        out = "\n".join(result["lines"])
+        self.assertTrue(result["ok"], out)
+        self.assertIn("OK: Restore finished. The iPhone will restart now.", out)
+        self.assertNotIn("restore error", out)
+        self.assertEqual(backend.calls.count("restore"), 1)
+        self.assertEqual(backend.calls.count("set"), 1)
+        self.assertEqual(backend.calls.count("info"), 1)
 
     def test_already_supervised_changes_nothing(self):
         backend = FakeBackend()
@@ -261,6 +316,75 @@ class FullFlowTests(UsbSuperviseTestCase):
         out = "\n".join(result["lines"])
         self.assertIn("RESULT: FAILED. Gave up after", out)
         self.assertIn("select Supervise iPhone by USB again", out)
+
+    def test_supervision_only_skips_backup_and_restore(self):
+        backend = FakeBackend()
+        result = self.run_step(backend=backend, supervise_only=True)
+        out = "\n".join(result["lines"])
+        self.assertTrue(result["ok"], out)
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(backend.restores, [])
+        self.assertEqual(list(self.paths.logs_dir.glob("backup-*")), [])
+        self.assertEqual(backend.calls.count("set"), 1)
+        self.assertEqual(backend.sent_configs[0]["IsSupervised"], True)
+        self.assertEqual(backend.sent_configs[0]["ConfigurationURL"], URL)
+        self.assertIn("Skipping the backup and the restore.", out)
+        self.assertIn("RESULT: SUCCESS.", out)
+        for line in result["lines"]:
+            self.assertTrue(line.startswith(ALLOWED_PREFIXES), line)
+        log_path = Path(result["logPath"])
+        self.assertEqual(log_path.read_text(encoding="utf-8"), out + "\n")
+
+    def test_supervision_only_needs_confirm_and_changes_nothing_without_it(self):
+        backend = FakeBackend()
+        result = self.run_step(backend=backend, confirm=False, supervise_only=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "action_needed")
+        self.assertEqual(backend.calls, [])
+        self.assertIn("Send supervision setting only (phone is in setup) again.", "\n".join(result["lines"]))
+
+    def test_supervision_only_uses_the_same_refusals(self):
+        for device, text in (
+            ({"locked": True}, "REFUSED"),
+            ({"product_version": "28.0"}, "REFUSED"),
+            ({"product_version": "26.4"}, "REFUSED"),
+        ):
+            backend = FakeBackend(**device)
+            result = self.run_step(backend=backend, supervise_only=True)
+            out = "\n".join(result["lines"])
+            self.assertFalse(result["ok"], out)
+            self.assertIn(text, out)
+            self.assertEqual(backend.sent_configs, [])
+            self.assertEqual(backend.restores, [])
+
+    def test_supervision_only_pairs_if_needed_and_requires_setup_connection(self):
+        backend = FakeBackend(paired=False)
+        result = self.run_step(backend=backend, supervise_only=True)
+        out = "\n".join(result["lines"])
+        self.assertTrue(result["ok"], out)
+        self.assertEqual(backend.pair_calls, 1)
+        self.assertEqual(backend.sent_configs[0]["ConfigurationURL"], URL)
+
+        gone = FakeBackend()
+        gone.info_error = DeviceError(ErrorCode.NOT_CONNECTED, "no device")
+        result = self.run_step(backend=gone, supervise_only=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(gone.sent_configs, [])
+
+    def test_supervision_only_already_supervised_changes_nothing(self):
+        backend = FakeBackend()
+        backend.cloud_config = {"IsSupervised": True}
+        result = self.run_step(backend=backend, supervise_only=True)
+        self.assertTrue(result["ok"])
+        self.assertEqual(backend.sent_configs, [])
+
+    def test_device_info_reads_setup_mode(self):
+        from supv.device import DeviceInfo
+
+        self.assertIs(DeviceInfo.from_helper({"setup_mode": True}).setup_mode, True)
+        self.assertIs(DeviceInfo.from_helper({"setup_mode": False}).setup_mode, False)
+        self.assertIsNone(DeviceInfo.from_helper({}).setup_mode)
+        self.assertIsNone(DeviceInfo.from_helper({"setup_mode": "yes"}).setup_mode)
 
     def test_never_uses_the_system_restore_flag(self):
         from supv.device import RESTORE_FLAGS, build_restore_command

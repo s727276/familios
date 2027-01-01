@@ -55,6 +55,9 @@ class UsbSuperviseEndpointTests(unittest.TestCase):
         self.assertIn("nanomdm-supervise-confirm", text)
         self.assertIn("I turned off Find My and made a full backup", text)
         self.assertIn("No separate supervisor tool is needed", text)
+        self.assertIn("nanomdm-supervise-only", text)
+        self.assertIn("Send supervision setting only (phone is in setup)", text)
+        self.assertIn("idevicebackup2", text)
 
     def test_endpoint_needs_a_built_plist_then_passes_current_bytes_and_confirm(self):
         status, body = self.request("/api/phone/supervise", {"confirm": False})
@@ -70,8 +73,8 @@ class UsbSuperviseEndpointTests(unittest.TestCase):
 
         calls = []
 
-        def fake_run(cloud, *, confirm=False):
-            calls.append((cloud, confirm))
+        def fake_run(cloud, *, confirm=False, supervise_only=False):
+            calls.append((cloud, confirm, supervise_only))
             lines = [
                 "STEP 1: Safety check before any change.",
                 "RESULT: SUCCESS. Supervision is ON." if confirm else "RESULT: ACTION NEEDED. Confirm first.",
@@ -100,14 +103,23 @@ class UsbSuperviseEndpointTests(unittest.TestCase):
             self.assertTrue(result["ok"])
             self.assertEqual(result["status"], "success")
             self.assertEqual(result["logPath"], "/tmp/supervisor-test.log")
+
+            status, body = self.request("/api/phone/supervise", {"confirm": True, "superviseOnly": True})
+            self.assertEqual(status, 200)
+            result = json.loads(body)
+            self.assertTrue(result["ok"])
         finally:
             server.usb_supervisor.run = original
 
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
         self.assertIs(calls[0][1], False)
         self.assertIs(calls[1][1], True)
+        self.assertFalse(calls[1][2])
+        self.assertIs(calls[2][1], True)
+        self.assertIs(calls[2][2], True)
         self.assertEqual(calls[0][0], cloud_xml.encode("utf-8"))
         self.assertEqual(calls[1][0], cloud_xml.encode("utf-8"))
+        self.assertEqual(calls[2][0], cloud_xml.encode("utf-8"))
 
     def test_remote_request_is_blocked_before_the_pin(self):
         status, body = self.request(

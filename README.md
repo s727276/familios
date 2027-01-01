@@ -362,11 +362,24 @@ does the whole job:
 4. Tells you what to do on the iPhone screen, one step at a time: wait for the
    restart, type your passcode on the iPhone, tap Trust if asked, stop on the
    "Restore Completed" screen and do not tap Continue yet.
+   `idevicebackup2` often prints a restore error at the end because the iPhone
+   restarts and disconnects during the reboot. When that happens, the helper
+   reads the iPhone state over USB. If the iPhone is in the setup screens, the
+   helper continues to `SetCloudConfiguration`. If the iPhone is still in
+   normal mode, the helper stops and sends nothing.
 5. Pairs again if needed, sends the existing `SetCloudConfiguration` with
    `IsSupervised = true` and the current `ConfigurationURL`, and reads
    `GetCloudConfiguration` back. It retries while the iPhone finishes
    restarting.
-6. Writes plain lines that start with `OK:`, `ERROR:`, `STEP`, `NEXT:` or
+6. If the iPhone is already on the setup screen (for example after a restore
+   error, or while you fix something), check the same confirm box and select
+   **Send supervision setting only (phone is in setup)** next to **Supervise
+   iPhone by USB**. This button skips the backup and the restore and goes
+   straight to pairing if needed, `SetCloudConfiguration`, and the
+   `GetCloudConfiguration` read-back. It uses the same safety checks and
+   refusals: iOS 27 only, unlocked and trusted. It writes the same plain lines
+   and log file.
+7. Writes plain lines that start with `OK:`, `ERROR:`, `STEP`, `NEXT:` or
    `RESULT:` to the page log and to the plain text log file
    `~/Downloads/supervisor/supervisor-<date>-<time>.log`. The small backup is
    saved in `~/Downloads/supervisor/backup-<date>-<time>/`.
@@ -583,9 +596,16 @@ supervisor code in `familios/supv/` for the whole USB step: pairing, the small
 backup with the current `CloudConfigurationDetails.plist`, the partial
 restore with `idevicebackup2` (`--skip-apps --remove --reboot`, never
 `--system`), then `SetCloudConfiguration` with `IsSupervised = true` and the
-current `ConfigurationURL`, and the `GetCloudConfiguration` read-back. It
-never erases the phone and never asks for an Apple ID password or a passcode
-on the Mac.
+current `ConfigurationURL`, and the `GetCloudConfiguration` read-back. If
+`idevicebackup2` reports a restore error but the iPhone is now in the setup
+screens, the helper reads the iPhone state over USB and continues to
+`SetCloudConfiguration` instead of stopping. If the iPhone is still in normal
+mode, it stops and sends nothing. The second button, **Send supervision
+setting only (phone is in setup)**, skips the backup and the restore for an
+iPhone that is already on the setup screen: it pairs if needed, sends
+`SetCloudConfiguration`, and reads `GetCloudConfiguration` back with the
+same checks and log. Neither button erases the phone, and neither asks for
+an Apple ID password or a passcode on the Mac.
 
 The helper uses only Python's standard library: `usbmuxd` plist messages over
 `/var/run/usbmuxd`, lockdown framing (4-byte big-endian length + XML plist),
@@ -639,7 +659,7 @@ Or both with `npm test` if npm is installed.
   PIN, no third-party MDM services named, tunnel URL check, push topic
   check, enrollment and SCEP URLs from the tunnel.
 
-**Python: 93 tests**
+**Python: 103 tests**
 
 - `test/test_server.py`: page and static file serving (and that the old
   third-party provider list is gone), blocked non-public paths, `/api/info`
@@ -679,11 +699,12 @@ Or both with `npm test` if npm is installed.
   commands queued with a plain "waits for the next check-in" message when the
   Apple push fails or is not set up, proxy routing (`/enroll`, `/scep`, `/mdm` forwarded; `/v1/...` never
   forwarded).
-- `test/test_server_usb.py` (3 tests): the USB page text and confirm box, the
-  `/api/phone/supervise` endpoint (409 before Build files, current-build
-  CloudConfigurationDetails bytes, the confirm flag, plain lines returned),
-  and the PIN gate for remote requests.
-- `test/test_usb_supervise.py` (17 tests): the one USB step with a fake
+- `test/test_server_usb.py` (3 tests): the USB page text, confirm box and the
+  two buttons, the `/api/phone/supervise` endpoint (409 before Build files,
+  current-build CloudConfigurationDetails bytes, the confirm flag, the
+  supervise-only flag, plain lines returned), and the PIN gate for remote
+  requests.
+- `test/test_usb_supervise.py` (27 tests): the one USB step with a fake
   iPhone backend: safety stop before any device call when the box is not
   checked, refusal for a locked iPhone and a wrong iOS version, pairing when
   needed and again after the restart, the small backup holding the exact
@@ -691,7 +712,14 @@ Or both with `npm test` if npm is installed.
   SetCloudConfiguration payload, the GetCloudConfiguration read-back, retry
   and timeout after the restart, already-supervised handling, every line
   starting with `OK:`, `ERROR:`, `STEP`, `NEXT:` or `RESULT:`, the log file
-  on the Mac, and the restore command with no `--system` flag.
+  on the Mac, and the restore command with no `--system` flag. It also covers
+  the restore error paths: a restore error with the iPhone in the setup
+  screens continues to SetCloudConfiguration, while a restore error with the
+  iPhone still in normal mode, unknown state or not connected fails before
+  SetCloudConfiguration; a clean restore still continues. The supervision-only
+  path skips the backup and the restore, needs the confirm box, pairs if
+  needed, applies the same refusals, sends SetCloudConfiguration and reads it
+  back.
 - Not run here: the real NanoMDM and SCEP programs (the tests use fake local
   servers for their APIs).
 
@@ -827,7 +855,7 @@ familios/
   auth.py                  PIN hash, sessions and wrong-PIN rate limit for remote access
   server.py                Mac helper: static page, publish, enrollment files, MDM answers, phone API, NanoMDM API, remote PIN gate
   phone.py                 phone bridge: usbmuxd, lockdown, TLS, MCInstall, SetCloudConfiguration
-  usb_supervise.py         one-button USB supervision flow for the page: check, pair, backup, restore, SetCloudConfiguration, read-back, plain log
+  usb_supervise.py         USB supervision flow for the page: check, pair, backup, restore (or supervise-only), SetCloudConfiguration, read-back, plain log
   supv/                    supervisor package: iOS 27 small backup, idevicebackup2 restore, pymobiledevice3 helper, MCInstall retry, plain reporter
   nanomdm.py               NanoMDM manager: programs, SCEP CA, local proxy, push cert, tunnel check, webhook, commands
   css/style.css            simple, high-contrast styles
@@ -848,6 +876,7 @@ familios/
 ```
 
 The separate supervisor tool is merged into FamiliOS in `supv/`; the page's
-**Supervise iPhone by USB** button runs it. The real USB run is not tested in
+**Supervise iPhone by USB** and **Send supervision setting only (phone is in
+setup)** buttons run it. The real USB run is not tested in
 the cloud workspace. `webusb-supervise/` is not part of FamiliOS and is not
 needed for the page's USB step.
