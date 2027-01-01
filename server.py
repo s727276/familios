@@ -531,7 +531,7 @@ class FamiliOSHandler(BaseHTTPRequestHandler):
         keep = (
             "installed", "running", "nanomdmRunning", "scepRunning", "proxyRunning",
             "proxyPort", "proxyTarget", "tunnelUrl", "enrollmentUrl", "serverUrl", "scepUrl",
-            "topic", "pushNotAfter", "devices",
+            "topic", "topicLocal", "topicLabel", "pushNotAfter", "devices",
         )
         view = {"ok": True}
         for key in keep:
