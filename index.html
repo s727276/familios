@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FamiliOS: parental controls for your iPhone</title>
+<link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+<main id="main">
+  <h1>FamiliOS</h1>
+  <p class="lead">FamiliOS sets up parental controls on your own iPhone and runs your own NanoMDM server on your Mac. It is free, it uses no accounts of its own, and it never asks for an Apple ID password or erases the phone.</p>
+
+  <p id="remote-banner" class="banner" hidden><strong>You are managing your iPhone from another phone.</strong> The Mac must stay on and online. The managed iPhone only needs internet.</p>
+
+  <section id="remote-view" aria-labelledby="remote-heading" hidden>
+    <h2 id="remote-heading">Your iPhone</h2>
+    <h3 id="remote-server-heading">Status of the Mac</h3>
+    <p id="remote-server-status" role="status">Checking the Mac...</p>
+    <div class="buttons">
+      <button id="remote-refresh" type="button" class="secondary">Refresh phone list</button>
+      <button id="remote-signout" type="button" class="secondary">Sign out</button>
+    </div>
+    <p id="remote-devices-status" role="status"></p>
+    <ul id="remote-device-list" class="device-list" aria-label="Enrolled iPhones"></ul>
+    <p class="hint">For each phone: <strong>Refresh phone info</strong> asks for the name, model and iOS version. <strong>List profiles on iPhone</strong> asks for the installed profiles. <strong>Install restrictions profile</strong> sends the restrictions profile built on the Mac; the iPhone may ask you to tap Install. The phone list updates after the iPhone answers.</p>
+    <p class="hint"><strong>The Mac must stay on and online.</strong> NanoMDM runs on the Mac. Commands and restriction profiles wait there until the managed iPhone connects through the tunnel. The managed iPhone only needs internet.</p>
+
+    <h3 id="remote-log-heading">Activity</h3>
+    <div id="remote-log" class="log" role="log" aria-live="polite" aria-relevant="additions text"
+         aria-labelledby="remote-log-heading" tabindex="0"></div>
+
+    <h3 id="remote-enroll-heading">How the iPhone enrolls</h3>
+    <ol class="steps" aria-labelledby="remote-enroll-heading">
+      <li>On the Mac, open FamiliOS at <code>http://localhost:8787</code>. In NanoMDM mode, do steps 1 to 3: run NanoMDM, give NanoMDM the Apple push certificate, and save the https tunnel address that points to port 19100.</li>
+      <li>On the Mac, select Build files in Step 6. This builds CloudConfigurationDetails and the enrollment profile. If you want restrictions, check them in Step 5 first, then select Build files again.</li>
+      <li>On the Mac, in Settings on the Mac, set a PIN for this remote dashboard. Start a second free tunnel to port 8787 and open its https address on this phone.</li>
+      <li>Connect the managed iPhone to the Mac by USB once and unlock it. Run your supervisor tool's partial backup restore with CloudConfigurationDetails.plist, then select Supervise iPhone by USB on the Mac.</li>
+      <li>The managed iPhone downloads the enrollment profile from the tunnel address and enrolls. The managed iPhone only needs internet. When it enrolls, it shows up under Your iPhone above.</li>
+      <li>Select Install restrictions profile above, then tap Install on the managed iPhone. The Mac must stay on and online for the iPhone to get the profile and commands.</li>
+    </ol>
+  </section>
+
+  <section id="mode-section" aria-labelledby="mode-heading">
+    <h2 id="mode-heading">Step 1. Choose a mode</h2>
+    <fieldset class="choice-group">
+      <legend>Mode</legend>
+      <div class="choice">
+        <input type="radio" id="mode-wifi" name="mode" value="wifi" aria-describedby="mode-wifi-hint">
+        <label for="mode-wifi">Wi-Fi mode</label>
+        <p class="hint" id="mode-wifi-hint">The iPhone and this Mac must be on the same Wi-Fi network. The Mac helper serves the enrollment profile on your network. No Apple Developer account, no push certificate and no sign-up.</p>
+      </div>
+      <div class="choice">
+        <input type="radio" id="mode-nanomdm" name="mode" value="nanomdm" aria-describedby="mode-nanomdm-hint">
+        <label for="mode-nanomdm">NanoMDM mode</label>
+        <p class="hint" id="mode-nanomdm-hint">Your own NanoMDM server runs on this Mac through the helper. The iPhone enrolls once with an https tunnel address, then shows up in the phone list on this page. No third-party MDM service. You need a free Apple push certificate and a free https tunnel.</p>
+      </div>
+    </fieldset>
+  </section>
+
+  <section id="org-section" aria-labelledby="org-heading">
+    <h2 id="org-heading">Step 2. Organization details</h2>
+    <p class="hint">These go into CloudConfigurationDetails. Only the organization name is required.</p>
+
+    <div class="field">
+      <label for="org-name">Organization name (required)</label>
+      <p class="hint" id="org-name-hint">The owner name the iPhone shows. Default: Andrew's iPhone.</p>
+      <input id="org-name" name="org-name" type="text" autocomplete="off" required value="Andrew's iPhone"
+             aria-describedby="org-name-hint org-name-error">
+      <p class="error" id="org-name-error" role="alert"></p>
+    </div>
+
+    <div class="field">
+      <label for="org-email">Organization email (optional)</label>
+      <p class="hint" id="org-email-hint">Shown as the contact email of the organization.</p>
+      <input id="org-email" name="org-email" type="email" inputmode="email" autocomplete="off" spellcheck="false"
+             aria-describedby="org-email-hint org-email-error">
+      <p class="error" id="org-email-error" role="alert"></p>
+    </div>
+
+    <div class="field">
+      <label for="org-phone">Organization phone (optional)</label>
+      <p class="hint" id="org-phone-hint">Shown as the contact phone number of the organization.</p>
+      <input id="org-phone" name="org-phone" type="tel" inputmode="tel" autocomplete="off"
+             aria-describedby="org-phone-hint">
+    </div>
+
+    <div class="field">
+      <label for="org-address">Organization address (optional)</label>
+      <p class="hint" id="org-address-hint">Shown as the contact address of the organization.</p>
+      <input id="org-address" name="org-address" type="text" autocomplete="off"
+             aria-describedby="org-address-hint">
+    </div>
+  </section>
+
+  <section id="enroll-section" aria-labelledby="enroll-heading">
+    <h2 id="enroll-heading">Step 3. Enrollment setup</h2>
+
+    <div id="wifi-panel" hidden>
+      <p id="helper-status" role="status">Checking for the Mac helper...</p>
+
+      <div class="field">
+        <label for="wifi-enrollment-url">Enrollment profile URL (ConfigurationURL)</label>
+        <p class="hint" id="wifi-url-hint">The Mac helper fills this in for you. It is the address on your Wi-Fi network where the iPhone downloads the enrollment profile. Keep the helper running while the iPhone sets up.</p>
+        <input id="wifi-enrollment-url" name="wifi-enrollment-url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+               aria-describedby="wifi-url-hint wifi-url-error" placeholder="http://192.168.1.20:8787/enroll/enrollment.mobileconfig">
+        <p class="error" id="wifi-url-error" role="alert"></p>
+      </div>
+
+      <p class="hint">To start the helper on the Mac, open Terminal and run <code>python3 server.py</code> in the familios folder. To stop it, press Control-C in Terminal.</p>
+      <p class="hint">Start the helper again if your Wi-Fi address changes. The helper tells the iPhone the new URL when you select Build files.</p>
+    </div>
+
+    <div id="nanomdm-panel" hidden>
+      <p id="nanomdm-overall-status" role="status">Checking NanoMDM...</p>
+      <p class="hint">NanoMDM is free and open source. The Mac helper sets it up and runs it on this Mac. Do steps 1 to 3 here, then steps 4 and 5 in Step 7 after you build the files. NanoMDM needs the Mac to be on and online.</p>
+
+      <h3 id="nanomdm-setup-heading">NanoMDM steps 1 to 3</h3>
+      <ol class="steps nanomdm-steps" aria-labelledby="nanomdm-setup-heading">
+        <li>
+          <h4>Step 1. Run NanoMDM on this Mac</h4>
+          <p class="hint">The helper downloads two free, open-source programs from GitHub: NanoMDM (the MDM server) and the SCEP server from the same project (it gives your iPhone its enrollment certificate). Keep NanoMDM started while you use this page. If you already downloaded the programs yourself, type their paths in the two fields and select Install NanoMDM programs.</p>
+          <div class="buttons">
+            <button id="nanomdm-install" type="button" class="secondary">Install NanoMDM programs</button>
+            <button id="nanomdm-start" type="button">Start NanoMDM</button>
+            <button id="nanomdm-stop" type="button" class="secondary">Stop NanoMDM</button>
+          </div>
+          <p id="nanomdm-programs-status" role="status"></p>
+          <details>
+            <summary>Use program files you downloaded yourself (optional)</summary>
+            <div class="field">
+              <label for="nanomdm-path">NanoMDM program file path</label>
+              <p class="hint" id="nanomdm-path-hint">Leave it empty to let the helper download NanoMDM for you.</p>
+              <input id="nanomdm-path" type="text" autocomplete="off" spellcheck="false"
+                     aria-describedby="nanomdm-path-hint" placeholder="/Users/andrew/Downloads/nanomdm">
+            </div>
+            <div class="field">
+              <label for="scepserver-path">SCEP server program file path</label>
+              <p class="hint" id="scepserver-path-hint">Leave it empty to let the helper download the SCEP server for you.</p>
+              <input id="scepserver-path" type="text" autocomplete="off" spellcheck="false"
+                     aria-describedby="scepserver-path-hint" placeholder="/Users/andrew/Downloads/scepserver">
+            </div>
+          </details>
+        </li>
+
+        <li>
+          <h4>Step 2. Make the Apple push certificate</h4>
+          <p class="hint">NanoMDM needs an Apple push certificate. No paid Apple Developer account is needed: a free Apple ID works. The helper does not create any account and stores no Apple ID or password.</p>
+          <p class="hint">First select <strong>Make a new key and certificate request (CSR)</strong>. The helper uses <code>openssl</code> to make a private key and a CSR file on this Mac. You can also make a CSR and key yourself with <code>openssl</code> or MicroMDM's mdmcert tools; then skip this first button and give the files below.</p>
+          <button id="nanomdm-make-csr" type="button" class="secondary">Make a new key and certificate request (CSR)</button>
+          <p id="nanomdm-csr-status" role="status"></p>
+          <p><a id="nanomdm-csr-download" href="#" download="push.csr" hidden>Download push.csr</a></p>
+          <p class="hint">Next, open <a href="https://identity.apple.com/pushcert/" target="_blank" rel="noopener noreferrer">the Apple Push Certificates Portal (identity.apple.com/pushcert)</a> in your browser and sign in with your free Apple ID. Choose Create a Certificate, accept the terms, upload <code>push.csr</code>, then download the certificate file. It is a <code>.pem</code> or <code>.cer</code> file.</p>
+          <p class="hint">Last, give the certificate file and the private key file to NanoMDM here. Pick the files or type their paths on this Mac.</p>
+          <div class="field">
+            <label for="nanomdm-push-cert-file">Push certificate file (.pem or .cer)</label>
+            <input id="nanomdm-push-cert-file" type="file" accept=".pem,.cer,.crt,.txt">
+            <p class="hint" id="nanomdm-push-cert-path-hint">Or type the path of the push certificate file on this Mac.</p>
+            <input id="nanomdm-push-cert-path" type="text" autocomplete="off" spellcheck="false" aria-label="Push certificate file path"
+                   aria-describedby="nanomdm-push-cert-path-hint" placeholder="/Users/andrew/Downloads/MDM_Andrews_iPhone_Certificate.pem">
+          </div>
+          <div class="field">
+            <label for="nanomdm-push-key-file">Private key file (.key or .pem)</label>
+            <input id="nanomdm-push-key-file" type="file" accept=".key,.pem,.txt">
+            <p class="hint" id="nanomdm-push-key-path-hint">Or type the path of the private key file on this Mac. It is the key the helper made, or the key you made with your own CSR.</p>
+            <input id="nanomdm-push-key-path" type="text" autocomplete="off" spellcheck="false" aria-label="Private key file path"
+                   aria-describedby="nanomdm-push-key-path-hint" placeholder="/Users/andrew/familios/data/nanomdm/push/push.key">
+          </div>
+          <button id="nanomdm-upload-push" type="button">Give the certificate and key to NanoMDM</button>
+          <p id="nanomdm-push-status" role="status"></p>
+        </li>
+
+        <li>
+          <h4>Step 3. Give this Mac a real https address (tunnel)</h4>
+          <p class="hint">iOS only trusts https for the enrollment profile, so the iPhone cannot use a plain local network address. A free tunnel gives this Mac an https address and forwards it to the helper's local tunnel port <code>http://127.0.0.1:19100</code>. The NanoMDM control API stays on this Mac and is never shared through the tunnel.</p>
+          <ul class="notes">
+            <li><strong>Cloudflare Tunnel, no account:</strong> install <code>cloudflared</code> from Cloudflare, then run <code>cloudflared tunnel --url http://127.0.0.1:19100</code> in Terminal. It prints an address like <code>https://random-name.trycloudflare.com</code>. Keep it running. This address can change each time you start it.</li>
+            <li><strong>Tailscale HTTPS:</strong> install Tailscale and sign in, turn on HTTPS in the Tailscale admin console, then run <code>tailscale serve --bg http://127.0.0.1:19100</code> for your own devices, or <code>tailscale funnel --bg http://127.0.0.1:19100</code> for the internet. The address looks like <code>https://your-mac.tailnet-name.ts.net</code>.</li>
+          </ul>
+          <p class="hint">Type the tunnel address below and select Save tunnel address. The helper checks the address by calling it.</p>
+          <div class="field">
+            <label for="nanomdm-tunnel-url">Tunnel address (https)</label>
+            <p class="hint" id="nanomdm-tunnel-hint">Use the full address with https://, for example https://random-name.trycloudflare.com. It goes into the enrollment profile as the server address and into CloudConfigurationDetails as ConfigurationURL.</p>
+            <input id="nanomdm-tunnel-url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+                   aria-describedby="nanomdm-tunnel-hint nanomdm-tunnel-error" placeholder="https://random-name.trycloudflare.com">
+            <p class="error" id="nanomdm-tunnel-error" role="alert"></p>
+          </div>
+          <div class="buttons">
+            <button id="nanomdm-save-tunnel" type="button">Save tunnel address</button>
+            <button id="nanomdm-check-tunnel" type="button" class="secondary">Check tunnel address</button>
+          </div>
+          <p id="nanomdm-tunnel-status" role="status"></p>
+        </li>
+      </ol>
+
+      <p class="hint">After Step 6 (Build the files), continue with Step 7 for steps 4 and 5.</p>
+
+      <h3 id="nanomdm-log-heading">NanoMDM status output</h3>
+      <div id="nanomdm-log" class="log" role="log" aria-live="polite" aria-relevant="additions text"
+           aria-labelledby="nanomdm-log-heading" tabindex="0"></div>
+    </div>
+  </section>
+
+  <section id="skip-section" aria-labelledby="skip-heading">
+    <h2 id="skip-heading">Step 4. Setup panes to skip</h2>
+    <p class="hint" id="skip-hint">Check the setup screens the iPhone should skip. All 30 are checked to start. Uncheck a screen to show it during setup.</p>
+    <div class="row-actions">
+      <button id="skip-all" type="button" class="secondary small">Check all setup panes</button>
+      <button id="skip-none" type="button" class="secondary small">Uncheck all setup panes</button>
+    </div>
+    <div id="skip-fields" class="check-list" role="group" aria-labelledby="skip-heading"></div>
+  </section>
+
+  <section id="restrict-section" aria-labelledby="restrict-heading">
+    <h2 id="restrict-heading">Step 5. Basic restrictions</h2>
+    <p class="hint" id="restrict-hint">Check the restrictions to include in a separate restrictions profile. Install that profile from the phone list in NanoMDM mode, from the Wi-Fi mode phone controls, or by opening the downloaded file on the iPhone.</p>
+    <div id="restrict-fields" class="check-list" role="group" aria-labelledby="restrict-heading"></div>
+  </section>
+
+  <section id="build-section" aria-labelledby="build-heading">
+    <h2 id="build-heading">Step 6. Build the files</h2>
+    <p class="hint">FamiliOS checks the form, builds CloudConfigurationDetails and the profiles, and shows the download links below. In Wi-Fi mode the Mac helper starts serving the enrollment profile on your network. In NanoMDM mode the Mac helper stores the files, and the tunnel serves the enrollment profile at ConfigurationURL.</p>
+    <button id="build" type="button">Build files</button>
+    <p class="error" id="build-error" role="alert"></p>
+
+    <h3 id="build-log-heading">Build status</h3>
+    <div id="build-log" class="log" role="log" aria-live="polite" aria-relevant="additions text"
+         aria-labelledby="build-log-heading" tabindex="0"></div>
+
+    <div id="results" hidden>
+      <h3 id="results-heading">Your files</h3>
+      <ul class="downloads" aria-labelledby="results-heading">
+        <li><a id="download-cloud" href="#" download>Download CloudConfigurationDetails.plist</a> <span class="hint">Give this file to your supervisor tool for the partial backup restore, or use Supervise iPhone by USB in NanoMDM mode.</span></li>
+        <li id="item-enrollment"><a id="download-enrollment" href="#" download>Download enrollment profile (familios-enrollment.mobileconfig)</a> <span class="hint">In Wi-Fi mode the Mac helper serves this file. In NanoMDM mode the tunnel serves it at ConfigurationURL.</span></li>
+        <li id="item-restrictions"><a id="download-restrictions" href="#" download>Download restrictions profile (familios-restrictions.mobileconfig)</a> <span class="hint">Install it on the iPhone to turn on the restrictions you checked.</span></li>
+      </ul>
+
+      <details id="preview-details">
+        <summary>Show the text of the files</summary>
+        <div class="field">
+          <label for="preview-cloud">CloudConfigurationDetails.plist text</label>
+          <textarea id="preview-cloud" readonly rows="12" spellcheck="false"></textarea>
+        </div>
+        <div class="field" id="preview-enrollment-field">
+          <label for="preview-enrollment">Enrollment profile text (familios-enrollment.mobileconfig)</label>
+          <textarea id="preview-enrollment" readonly rows="14" spellcheck="false"></textarea>
+        </div>
+        <div class="field" id="preview-restrictions-field">
+          <label for="preview-restrictions">Restrictions profile text (familios-restrictions.mobileconfig)</label>
+          <textarea id="preview-restrictions" readonly rows="14" spellcheck="false"></textarea>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section id="phone-section" aria-labelledby="phone-heading" hidden>
+    <h2 id="phone-heading">Step 7. Phone controls over Wi-Fi</h2>
+    <p>These controls use the Mac helper to talk to your iPhone with this Mac's pairing record. They work without an Apple push certificate.</p>
+    <p class="hint" id="phone-bridge-hint">For Wi-Fi, turn on <strong>Sync with this iPhone over Wi-Fi</strong> in Finder with the iPhone connected by cable once. A USB cable also works. The iPhone must be unlocked.</p>
+    <p id="phone-bridge-status" role="status"></p>
+    <div class="buttons">
+      <button id="phone-check" type="button" class="secondary">Check phone status</button>
+      <button id="phone-profiles" type="button" class="secondary">List profiles on phone</button>
+      <button id="phone-install" type="button">Install restrictions profile</button>
+    </div>
+    <p class="hint">Check phone status shows the phone name, model, iOS version and whether it is on Wi-Fi or USB. Install restrictions profile sends the restrictions profile you built above. The iPhone may ask you to approve the profile; tap Install.</p>
+    <h3 id="phone-log-heading">Phone status output</h3>
+    <div id="phone-log" class="log" role="log" aria-live="polite" aria-relevant="additions text"
+         aria-labelledby="phone-log-heading" tabindex="0"></div>
+  </section>
+
+  <section id="nanomdm-manage-section" aria-labelledby="nanomdm-manage-heading" hidden>
+    <h2 id="nanomdm-manage-heading">Step 7. Supervise and manage your iPhone</h2>
+    <ol start="4" class="steps nanomdm-steps" aria-labelledby="nanomdm-manage-heading">
+      <li>
+        <h4>Step 4. Supervise the iPhone by USB once</h4>
+        <p class="hint">Connect the iPhone to this Mac with a USB cable and unlock it. The no-erase method has two parts. First, your supervisor tool does a partial backup restore with the CloudConfigurationDetails.plist from Step 6. Second, the Mac helper sends SetCloudConfiguration to the iPhone over USB, with <code>IsSupervised</code> true and <code>ConfigurationURL</code> pointing to the NanoMDM enrollment profile. Select <strong>Supervise iPhone by USB</strong> when the partial restore is done. The helper reads the value back and tells you if the iPhone is supervised.</p>
+        <p class="hint">After that, the iPhone downloads the enrollment profile from your tunnel address, enrolls in NanoMDM, and shows up in the phone list below. Keep NanoMDM and the tunnel running.</p>
+        <button id="nanomdm-supervise" type="button">Supervise iPhone by USB (send CloudConfigurationDetails)</button>
+        <p id="nanomdm-supervise-status" role="status"></p>
+      </li>
+      <li>
+        <h4>Step 5. Manage the enrolled iPhone</h4>
+        <p class="hint"><strong>The Mac must be on and online.</strong> NanoMDM runs on this Mac. Commands and restriction profiles wait in NanoMDM until the iPhone connects through your tunnel address. If the Mac is off, NanoMDM is stopped, or the tunnel is down, the iPhone receives nothing.</p>
+        <div class="buttons">
+          <button id="nanomdm-refresh" type="button" class="secondary">Refresh phone list</button>
+        </div>
+        <p id="nanomdm-devices-status" role="status"></p>
+        <ul id="nanomdm-device-list" class="device-list" aria-label="Enrolled iPhones"></ul>
+        <p class="hint">For each phone: <strong>Refresh phone info</strong> asks for the phone name, model and iOS version. <strong>List profiles on iPhone</strong> asks for the installed configuration profiles. <strong>Install restrictions profile</strong> sends the profile you built in Step 6; the iPhone may ask you to tap Install. The phone list updates after the iPhone answers.</p>
+      </li>
+      <li>
+        <h4>Step 6. Manage from your other phone</h4>
+        <p class="hint"><strong>The Mac must stay on and online.</strong> The managed iPhone only needs internet. To open this dashboard on your manager phone, set a PIN in <a href="#settings-heading">Settings on the Mac</a>, then start a second free tunnel on the Mac that points to <code>http://127.0.0.1:8787</code> (not the NanoMDM tunnel on port 19100):</p>
+        <ul class="notes">
+          <li><strong>Cloudflare Tunnel, no account:</strong> run <code>cloudflared tunnel --url http://127.0.0.1:8787</code> in Terminal. It prints an address like <code>https://random-name.trycloudflare.com</code>. Keep it running. The address can change each time you start it.</li>
+          <li><strong>Tailscale HTTPS:</strong> run <code>tailscale serve --bg http://127.0.0.1:8787</code> for your own devices, or <code>tailscale funnel --bg http://127.0.0.1:8787</code> for the internet. The address looks like <code>https://your-mac.tailnet-name.ts.net</code>.</li>
+        </ul>
+        <p class="hint">Open that https address in Safari on your manager phone. Enter the PIN. The phone shows the phone list, phone info, the profile list, Install restrictions profile and these enroll steps. Server setup, the push certificate, the tunnel address and Build files stay on the Mac and cannot be changed from another phone.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section id="settings-section" aria-labelledby="settings-heading">
+    <h2 id="settings-heading">Settings on the Mac</h2>
+    <h3 id="remote-pin-heading">Remote dashboard PIN</h3>
+    <p class="hint">Use this dashboard from your other phone through a free https tunnel. <strong>The Mac must stay on and online.</strong> The managed iPhone only needs internet.</p>
+    <p class="hint">Start a second free tunnel on the Mac that points to <code>http://127.0.0.1:8787</code>: run <code>cloudflared tunnel --url http://127.0.0.1:8787</code>, or run <code>tailscale serve --bg http://127.0.0.1:8787</code> (or <code>tailscale funnel --bg http://127.0.0.1:8787</code> for the internet). Open the https address it prints in Safari on your manager phone. Keep the NanoMDM tunnel (port 19100) separate.</p>
+    <p id="pin-status" role="status">Checking the PIN setting...</p>
+    <div class="field">
+      <label for="pin-current">Current PIN (only to change or remove a PIN)</label>
+      <p class="hint" id="pin-current-hint">Leave it empty when you set a PIN for the first time.</p>
+      <input id="pin-current" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="pin-current-hint">
+    </div>
+    <div class="field">
+      <label for="pin-new">New PIN (6 to 12 digits)</label>
+      <p class="hint" id="pin-new-hint">Numbers only. It is asked for before anything is shown from another phone.</p>
+      <input id="pin-new" type="password" inputmode="numeric" autocomplete="off" maxlength="12" aria-describedby="pin-new-hint">
+    </div>
+    <div class="field">
+      <label for="pin-confirm">Type the new PIN again</label>
+      <input id="pin-confirm" type="password" inputmode="numeric" autocomplete="off" maxlength="12">
+    </div>
+    <p class="error" id="pin-error" role="alert"></p>
+    <div class="buttons">
+      <button id="pin-save" type="button">Save PIN</button>
+      <button id="pin-remove" type="button" class="secondary">Remove PIN</button>
+    </div>
+    <p class="hint">Only a hash of the PIN is stored, in <code>familios/data/auth.json</code>. The PIN is never saved or sent in plain text. Sessions from another phone end after 30 minutes without use or after 12 hours. A wrong PIN is rate limited. Changing or removing the PIN signs out every remote session.</p>
+    <p class="hint">From another phone you can see the phone list, ask for phone info and profiles, and install the restrictions profile. Server setup, the push certificate, the tunnel address and Build files work only on the Mac. The NanoMDM control API and its state file stay on <code>127.0.0.1</code> and are never shared through a tunnel.</p>
+  </section>
+
+  <section id="notes-section" aria-labelledby="notes-heading">
+    <h2 id="notes-heading">Read this before you start</h2>
+    <ul class="notes">
+      <li>FamiliOS only builds files, runs NanoMDM on your own Mac, and talks to your own iPhone. It does not erase the phone and does not make a backup.</li>
+      <li>Supervision itself is done by your supervisor tool with a partial backup restore, then it sets CloudConfigurationDetails on the phone. FamiliOS builds the CloudConfigurationDetails.plist for that step and can send SetCloudConfiguration over USB from the NanoMDM page.</li>
+      <li>Wi-Fi mode serves the enrollment profile over plain http on your local network. Apple normally requires https for MDM URLs, so the iPhone may refuse to download the profile or reject the MDM payload. NanoMDM mode gives this Mac a real https address through a tunnel.</li>
+      <li>In NanoMDM mode the helper downloads two free, open-source programs from GitHub: NanoMDM and MicroMDM's SCEP server. Nothing else is sent to the internet. The page links to the Apple Push Certificates Portal, which you open yourself.</li>
+      <li>Remote dashboard: the Mac runs the dashboard and NanoMDM, so the Mac must stay on and online. The managed iPhone only needs internet for commands and profiles. From another phone the dashboard asks for a PIN first; only a hash of the PIN is stored. Server setup and Build files stay on the Mac.</li>
+      <li>Your typing and choices are saved in this browser only. No Apple ID or password is ever asked for or stored.</li>
+    </ul>
+  </section>
+</main>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
