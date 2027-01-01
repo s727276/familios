@@ -12,9 +12,10 @@ It has two modes:
 - **NanoMDM mode**: the Mac helper installs and runs
   [NanoMDM](https://github.com/micromdm/nanomdm) (free and open source) and
   MicroMDM's SCEP server on this Mac. The FamiliOS page is the dashboard that
-  manages the iPhone through NanoMDM. It needs a free Apple push certificate
-  and a free https tunnel. There is no third-party MDM service and no account
-  with anyone.
+  manages the iPhone through NanoMDM. It needs a free https tunnel. An Apple
+  push certificate is optional: without one the phone still enrolls and
+  checks in with NanoMDM by itself every few hours, and instant push is off.
+  There is no third-party MDM service and no account with anyone.
 
 The same dashboard can also be opened from your manager phone (or any other
 phone or computer) through a second free https tunnel pointed at port 8787.
@@ -119,8 +120,9 @@ Status messages are live regions, so VoiceOver reads each new line.
      No Apple Developer account, no push certificate, no sign-up.
    - **NanoMDM mode**: your own NanoMDM server runs on this Mac through the
      helper. The iPhone enrolls once with an https tunnel address, then shows
-     up in the phone list on this page. You need a free Apple push
-     certificate and a free https tunnel.
+     up in the phone list on this page. You need a free https tunnel. An Apple
+     push certificate is optional: without one the phone still enrolls and
+     checks in every few hours, and instant push is off.
 2. **Organization details.** Name (required, default `Andrew's iPhone`),
    email, phone and address (optional). They go into
    CloudConfigurationDetails.
@@ -128,7 +130,7 @@ Status messages are live regions, so VoiceOver reads each new line.
    - In Wi-Fi mode the helper fills in
      `http://<Mac Wi-Fi address>:8787/enroll/enrollment.mobileconfig`.
    - In NanoMDM mode this section has steps 1 to 3: run NanoMDM, make the
-     Apple push certificate, and save the https tunnel address (see
+     Apple push certificate (optional), and save the https tunnel address (see
      **NanoMDM mode** below).
 4. **Setup panes to skip.** 30 checkboxes with plain labels and one-line
    hints. All are checked to start. Use **Check all setup panes** and
@@ -192,8 +194,8 @@ profile or may refuse the MDM payload. The enrollment profile contains a
 made-up push topic (`com.apple.mgmt.External.<random GUID>`) because Wi-Fi
 mode has no APNs certificate, and the helper has no push channel: it can only
 answer check-ins and polls when the phone contacts it. If the iPhone rejects
-Wi-Fi mode, use **NanoMDM mode**, which has a real https tunnel and a push
-certificate.
+Wi-Fi mode, use **NanoMDM mode**, which has a real https tunnel. A push
+certificate is optional in NanoMDM mode (see Step 2).
 
 ## NanoMDM mode
 
@@ -231,7 +233,35 @@ keeps them in `familios/data/nanomdm/state.json`. **Stop NanoMDM** stops all
 three services. If NanoMDM is installed when you start the helper, the helper
 starts it for you.
 
-### Step 2. Make the Apple push certificate
+### Step 2. Make the Apple push certificate (optional)
+
+**You can skip this step.** NanoMDM works with no Apple push certificate.
+Apple now gives a push certificate only to approved MDM vendors, so a push
+certificate may not be possible for you.
+
+When NanoMDM starts without a push certificate, the helper makes a local
+placeholder push topic of the form
+`com.apple.mgmt.External.<random UUID>` and saves it in
+`familios/data/nanomdm/state.json`. The state marks it as
+`"topicLocal": true` with `"topicLabel": "local topic with no Apple push"`.
+The helper uses that topic for the MDM payload `Topic`, the enrollment
+profile and the phone list (the phone reports the topic on every check-in,
+and NanoMDM builds its enrollment IDs from it). The page labels it as a
+local placeholder topic with no Apple push.
+
+With no push certificate:
+
+- The phone still enrolls in NanoMDM and checks in with NanoMDM by itself
+every few hours. It runs waiting commands and profiles at that check-in.
+- **Instant push is off.** The page does not send a command to the phone
+right away. Actions that need instant push, such as locking the phone in
+seconds, do not work.
+- Commands and profiles stay queued in NanoMDM until the next check-in. The
+page says they will arrive at the next check-in instead of failing.
+
+The rest of this step is only for a real push certificate. If you give
+NanoMDM a real certificate later, it replaces the local placeholder topic
+exactly as before:
 
 1. Select **Make a new key and certificate request (CSR)**. The helper uses
    `openssl` to make:
@@ -253,6 +283,8 @@ starts it for you.
 
 NanoMDM keeps the push certificate in its own `filekv` storage. FamiliOS does
 not store your Apple ID, password or any Apple certificate in the browser.
+When a real certificate is accepted, the helper sets `"topicLocal": false`,
+replaces the placeholder topic with the real one and turns instant push on.
 Renew the push certificate once a year with the **Renew** button at the same
 Apple portal (renew, do not create a new one, so the topic stays the same).
 
@@ -296,7 +328,8 @@ Select **Build files** in Step 6. In NanoMDM mode FamiliOS builds:
   `ConfigurationURL = https://<tunnel>/enroll/enrollment.mobileconfig`,
 - `familios-enrollment.mobileconfig`, with a SCEP payload (URL
   `https://<tunnel>/scep`, the helper's challenge) and an MDM payload
-  (`ServerURL = https://<tunnel>/mdm`, the push topic from Step 2,
+  (`ServerURL = https://<tunnel>/mdm`, the push topic from Step 2 or the
+  local placeholder topic when there is no push certificate,
   `SignMessage = true`, `IdentityCertificateUUID` pointing at the SCEP
   payload),
 - `familios-restrictions.mobileconfig` when at least one restriction is
@@ -335,11 +368,18 @@ For each phone in the list:
 | Install restrictions profile | Queues an `InstallProfile` command with the restrictions profile from Step 6; the iPhone may ask you to tap Install |
 
 Commands are sent to NanoMDM at `PUT /v1/enqueue/<enrollment ID>`; NanoMDM
-queues the command and sends an APNs push. **The Mac must be on and online.**
-NanoMDM runs on this Mac, and the iPhone must reach the tunnel address to
-receive commands and profiles. If the Mac is off, NanoMDM is stopped, or the
-tunnel is down, the command waits in NanoMDM and the iPhone receives nothing
-until it can connect again. The phone list refreshes every 5 seconds while
+queues the command and sends an APNs push when a real push certificate is
+loaded. **The Mac must be on and online.** NanoMDM runs on this Mac, and the
+iPhone must reach the tunnel address to receive commands and profiles. If the
+Mac is off, NanoMDM is stopped, or the tunnel is down, the command waits in
+NanoMDM and the iPhone receives nothing until it can connect again.
+
+With no Apple push certificate (local placeholder topic), NanoMDM starts and
+answers CheckIn (`Authenticate`, `TokenUpdate`, `Tick`) with no push
+certificate loaded. Enqueue still stores the command; NanoMDM then reports a
+push error because there is no APNs data. The helper treats that answer as
+queued (not as a failure) and the page says the command waits for the next
+check-in. The phone list refreshes every 5 seconds while
 the page is open in NanoMDM mode, and when you select **Refresh phone list**.
 
 ## Remote dashboard from your other phone (PIN)
@@ -478,7 +518,9 @@ payload:
 - `com.apple.mdm`:
   - `ServerURL`: `https://<tunnel>/mdm` (NanoMDM uses `/mdm` for both
     check-ins and commands; there is no separate `CheckInURL`)
-  - `Topic`: the push topic from the Apple push certificate
+  - `Topic`: the push topic from the Apple push certificate, or the local
+    placeholder `com.apple.mgmt.External.<random UUID>` when there is no
+    push certificate
   - `IdentityCertificateUUID`: the SCEP payload's `PayloadUUID`
   - `SignMessage`: `true` (NanoMDM reads the device certificate from the
     `Mdm-Signature` header)
@@ -534,7 +576,7 @@ Or both with `npm test` if npm is installed.
 
 ### Tested (all pass in this workspace)
 
-**JS: 38 tests**
+**JS: 40 tests**
 
 - `test/skipsetup.test.mjs`: the 30 `SkipSetup` keys in the same order as the
   earlier tool, plain labels and hints, selection order, unknown and duplicate
@@ -554,12 +596,13 @@ Or both with `npm test` if npm is installed.
   LAN URLs in Wi-Fi mode, empty input, credentials, bad URLs, bad mode,
   organization name and optional email, GUID check.
 - `test/nanomdm.test.mjs`: the NanoMDM steps (Apple portal, free Apple ID, no
-  paid developer account, https tunnel, USB supervision, Mac on and online),
+  paid developer account, https tunnel, USB supervision, Mac on and online,
+  the optional push certificate with a local placeholder topic),
   the remote dashboard step with the exact port 8787 tunnel commands and
   PIN, no third-party MDM services named, tunnel URL check, push topic
   check, enrollment and SCEP URLs from the tunnel.
 
-**Python: 70 tests**
+**Python: 73 tests**
 
 - `test/test_server.py`: page and static file serving (and that the old
   third-party provider list is gone), blocked non-public paths, `/api/info`
@@ -567,13 +610,13 @@ Or both with `npm test` if npm is installed.
   `application/x-apple-aspen-config`, publish validation, published
   CloudConfigurationDetails, MDM check-in and command poll answered with an
   empty plist and logged, phone API error paths when usbmuxd is not
-  available, NanoMDM status and action errors before install, tunnel
-  validation and check error, webhook events and DeviceInformation results,
-  unknown API routes, and remote access: the login page for tunnel requests,
-  401 for APIs and `app.js` before the PIN, 403 and plain errors for local-only
-  routes, stripped remote status and info, remote device actions needing the
-  page header, logout and PIN changes ending sessions, and tunnel header or
-  non-localhost `Host` detection.
+  available, NanoMDM status (with the local placeholder topic) and action
+  errors before install, tunnel validation and check error, webhook events
+  and DeviceInformation results, unknown API routes, and remote access: the
+  login page for tunnel requests, 401 for APIs and `app.js` before the PIN,
+  403 and plain errors for local-only routes, stripped remote status and info,
+  remote device actions needing the page header, logout and PIN changes
+  ending sessions, and tunnel header or non-localhost `Host` detection.
 - `test/test_auth.py`: PIN format (6 to 12 ASCII digits), only a PBKDF2 hash
   and salt are stored (never the PIN, file mode 600), changing/removing needs
   the current PIN, sessions expire after idle time and after the maximum age,
@@ -590,8 +633,10 @@ Or both with `npm test` if npm is installed.
   check, command plists, install from paths and from zip downloads, openssl
   CSR making, PEM/DER push certificate and key checks, push certificate
   upload to a fake NanoMDM API, webhook enrollment and DeviceInformation /
-  ProfileList / InstallProfile flows, a queued command when the Apple push
-  fails, proxy routing (`/enroll`, `/scep`, `/mdm` forwarded; `/v1/...` never
+  ProfileList / InstallProfile flows, a local placeholder topic when there is
+  no push certificate (saved, reused, replaced by a real certificate),
+  commands queued with a plain "waits for the next check-in" message when the
+  Apple push fails or is not set up, proxy routing (`/enroll`, `/scep`, `/mdm` forwarded; `/v1/...` never
   forwarded).
 - Not run here: the real NanoMDM and SCEP programs (the tests use fake local
   servers for their APIs).
@@ -686,9 +731,12 @@ Or both with `npm test` if npm is installed.
 - **Tunnel check fails**: make sure the tunnel program is still running and
   forwards to `http://127.0.0.1:19100`. Cloudflare quick tunnel addresses
   change each time you start them; save the new address.
-- **"Give NanoMDM the Apple push certificate first"**: make the CSR, upload it
-  at identity.apple.com/pushcert, then give NanoMDM the certificate and key
-  files (step 2). The build needs the push topic.
+- **"NanoMDM has no push topic yet"**: you do not need a push certificate.
+  Select **Start NanoMDM** (step 1). The helper then makes a local placeholder
+  push topic and saves it in the state file, and Build files works. To use a
+  real certificate instead, make the CSR, upload it at
+  identity.apple.com/pushcert, then give NanoMDM the certificate and key
+  files (step 2). It replaces the placeholder topic.
 - **"The private key has a password"**: NanoMDM needs a key without a
   password. Make a new key and CSR with the helper, or remove the password
   with `openssl rsa -in key.pem -out newkey.pem` and use `newkey.pem`.
