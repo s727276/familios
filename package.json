@@ -1,0 +1,11 @@
+{
+  "name": "familios",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "FamiliOS: VoiceOver-accessible parental controls and NanoMDM dashboard for Andrew's iPhone.",
+  "scripts": {
+    "start": "python3 server.py",
+    "test": "node --test test/*.test.mjs && python3 -m unittest discover -s test -p 'test_*.py'"
+  }
+}
